@@ -68,7 +68,7 @@ export class Capture {
       const node=new AudioWorkletNode(this.ctx,'lingua-mono',{channelCount:1,channelCountMode:'explicit'});
       const segment=new Segmenter(t=>this.chunk({...t,source}),this.feed?(t=>this.feed({...t,source})):null);
       node.port.onmessage=({data})=>{
-        if(this.stopped||this.paused||this.hush&&(source==='mic'||this.system))return;
+        if(this.stopped||this.paused)return;
         this.level(segment.push(data,this.clock()));
       };
       const silent=this.ctx.createGain();silent.gain.value=0;
@@ -77,10 +77,6 @@ export class Capture {
       if(source==='screen')this.system=stream.getVideoTracks()[0]?.getSettings().displaySurface!=='browser';
     }
     this.ctx.onstatechange=()=>{if(['suspended','interrupted'].includes(this.ctx.state)&&!this.stopped&&!this.paused)this.end('Audio was interrupted. Return to this tab and start again.')};
-  }
-  mutePlayback(value){
-    this.hush=value;
-    if(value)for(const n of this.nodes)if(n.source==='mic'||this.system)n.segment.reset();
   }
   pause(value){
     this.paused=value;

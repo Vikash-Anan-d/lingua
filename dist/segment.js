@@ -24,10 +24,12 @@ export class Segmenter {
       this.audio.push(samples);
       if(loud){this.voiced++;this.quiet=0}else this.quiet++;
       const n=this.audio.length;
-      if(this.feed&&this.voiced>=9&&n-this.sent>=8&&this.quiet<4)this.send(n,false);
-      // Short phrases finish after 380 ms. For flowing speech, use the first
-      // word gap after ~2.4 s, with a hard upper bound to limit caption lag.
-      if(this.quiet>=19||(n>=119&&this.quiet>=8)||n>=210)this.flush(now);
+      if(this.feed&&this.voiced>=9&&n-this.sent>=6&&this.quiet<4)this.send(n,false);
+      // Streaming recognition keeps the acoustic context while stable text
+      // is translated. Prefer an actual gap over chopping at a fixed interval.
+      if(this.feed){
+        if(this.quiet>=17||(n>82&&this.quiet>=11)||(n>174&&this.quiet>=7)||n>=550)this.flush(now);
+      }else if(this.quiet>=19||(n>=119&&this.quiet>=8)||n>=210)this.flush(now);
     }
     return rms;
   }

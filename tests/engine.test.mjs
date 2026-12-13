@@ -60,3 +60,27 @@ test('device-only, cancellation and installed browser models',async t=>{
     assert.equal(spy.mock.calls.length,0);
   }finally{delete globalThis.Translator}
 });
+
+test('prefer the complete sentence over a higher ranked partial translation memory hit',async t=>{
+  const text='i am going to delhi tomorrow morning';
+  const matches=[
+    {segment:'I am going to Delhi tomorrow',translation:'मैं कल ग्लासगो जाऊंगा',match:.89},
+    {segment:text,translation:'मैं कल सुबह दिल्ली जा रहा हूँ',model:'neural',match:.85}
+  ];
+  t.mock.method(globalThis,'fetch',async()=>Response.json({
+    responseStatus:200,responseData:{translatedText:matches[0].translation,match:.89},matches
+  }));
+  assert.equal((await request({text,to:'hi'})).answer,'मैं कल सुबह दिल्ली जा रहा हूँ');
+  matches.pop();
+  await assert.rejects(request({text,to:'hi'}),/similar sentence/);
+});
+
+test('use the Indian English and Hindi locale pair for online English to Hindi',async t=>{
+  let pair;
+  t.mock.method(globalThis,'fetch',async url=>{
+    pair=new URL(url).searchParams.get('langpair');
+    return Response.json({responseStatus:200,responseData:{translatedText:'तुम मेरी कब मदद कर सकते हो'}});
+  });
+  await request({text:'when can you help me',to:'hi'});
+  assert.equal(pair,'en-IN|hi-IN');
+});

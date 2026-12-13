@@ -41,12 +41,31 @@ function decode(t){
     return n>0&&n<=0x10ffff ? String.fromCodePoint(n):raw;
   });
 }
+// The top translation-memory hit can be for a different sentence, even
+// when the same response contains a direct translation of the exact input.
+function exactTranslation(data,chunk){
+  const matches=Array.isArray(data.matches)?data.matches:[];
+  if(!matches.length)return data.responseData.translatedText;
+  const canonical=s=>decode(s).normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' ');
+  const input=canonical(chunk);
+  const exact=matches.filter(m=>typeof m?.segment==='string'&&canonical(m.segment)===input&&
+      typeof m.translation==='string'&&m.translation.trim());
+  const direct=exact.find(m=>m['created-by']==='MT!'||m.model==='neural'||m.reference==='Machine Translation.');
+  if(direct)return direct.translation;
+  if(exact.length)return exact[0].translation;
+  if(matches.some(m=>typeof m?.segment==='string'))
+    throw Error('Only a similar sentence was found. Edit the caption to try again.');
+  return data.responseData.translatedText;
+}
 async function online(text,from,to,signal,report){
   const chunks=segments(text),output=[];
   for (const chunk of chunks){
     signal.throwIfAborted();
     report(chunks.length===1?'Translating…':'Translating part '+(output.length+1)+' of '+chunks.length+'…');
-    const params=new URLSearchParams({q:chunk,langpair:from+'|'+to,mt:'1'});
+    // Regional English avoids unrelated generic translation-memory hits
+    // crowding the direct Hindi translation out of the response.
+    const langpair=from==='en'&&to==='hi'?'en-IN|hi-IN':from+'|'+to;
+    const params=new URLSearchParams({q:chunk,langpair,mt:'1'});
     let data;
     const deadline=new AbortController();
     const abort=()=>deadline.abort();
@@ -68,7 +87,7 @@ async function online(text,from,to,signal,report){
       throw Error('MyMemory’s free limit has been reached. Try browser translation or a quick phrase.');
     if(Number(data?.responseStatus)!==200||typeof result!=='string'||!result.trim()||/^(INVALID (SOURCE|TARGET)|QUERY LENGTH LIMIT|NO TRANSLATION FOUND|PLEASE SELECT)/i.test(result))
       throw Error('MyMemory couldn’t translate this text. Try another language pair or a shorter sentence.');
-    output.push(decode(result.trim()));
+    output.push(decode(exactTranslation(data,chunk).trim()));
   }
   return output.join(['ja','zh'].includes(to)?'':' ');
 }

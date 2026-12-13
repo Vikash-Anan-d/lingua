@@ -4,9 +4,13 @@ Lingua translates text, turns of speech, and continuous audio in your browser. C
 
 ## English and Hindi live captions
 
-Open the site with `?pair=en-hi#live` or choose Live, Microphone, English + Hindi. Start listening, grant access and wait for Listening. The first session loads about 86 MB of speech models and software. Auto compares two local recognizers while you speak. Tap English or हिन्दी to pin one language. The first words are provisional and can change. Short pauses finalize translations. The text translator uses a local phrasebook, available browser translation or MyMemory if enabled. Interim text uses only local translation. The layout and timings vary with browser speed, network and microphone quality.
+For English speech with Hindi captions, open `?pair=en-hi&speaker=en#live`. Choose India or United States under **English accent** before you start. Select **Start listening**, allow the microphone and wait for **Listening**. The app loads one local speech model when you choose a single speaker language. The first download is about 45 MB. For two-way translation use **Auto** in English + Hindi or open `?pair=en-hi#live`. Auto compares the two recognizers and loads about 86 MB on first use. Switch languages between speakers.
 
-Fast mic is an optional microphone mode for supported browsers. It uses browser dictation instead of the two recognition models. Choose English or हिन्दी yourself as speakers change. Your browser may send audio to its provider. Switching off online text translation does not change that. The local sample tests the local model even when Fast mic is selected.
+English and English + Hindi show a changing transcript as you speak. Lingua uses pauses, punctuation and likely sentence boundaries to send each finished thought for translation while the microphone keeps listening. Longer stretches of speech also produce shorter captions without a pause. Early words and sentence breaks can be wrong. Choose **Edit** to correct a line. The microphone stays on during spoken playback, so use headphones to avoid picking up translations.
+
+Drafts only use local text translation. Finished lines use the phrasebook, available browser translation or MyMemory when enabled. Network speed, language and device performance affect delay. Spoken translations play in order, so the text can be ahead of the voice.
+
+**Fast mic** is optional on supported browsers. It uses browser dictation and can also translate interim sentences while you speak. Select English or हिन्दी yourself as speakers change. The browser may send audio to its provider even with online text translation off. Some browsers only provide text at the end of a turn. The local sample always tests the local model.
 
 For a source ZIP, run `python3 prepare_speech.py` (or `py prepare_speech.py` on Windows) before serving the project to get the separate English and Hindi model packs. They are already present in the hosted app. Speech runtime and model credits are in dist/voice/NOTICE.txt.
 
@@ -20,9 +24,9 @@ For a source ZIP, run `python3 prepare_speech.py` (or `py prepare_speech.py` on 
 6. Use **Float captions** to keep the latest line visible over other windows. Keep Lingua open and the device awake. Mobile or power-saving modes can suspend audio. Pause temporarily mutes audio input. Stop releases tracks and cancels pending work. Let the final caption appear before stopping.
 7. Tap **Edit** to correct text or language, or **Export** to save a bilingual text file or an SRT subtitle file. Timings are approximate session times. A caption without a translation uses its original text in SRT. Clearing or reloading removes the Live transcript.
 
-Each utterance is transcribed after a brief pause, or in chunks during continuous speech. Speed depends on your device. Long backlogs can skip audio and trigger a warning. Translation may be inaccurate for short or mixed-language speech. In Settings, prepare browser translation for each direction on supported devices to reduce dependence on the free online service. For a private conversation, disable online translation first. Browser voice playback can still use a network service.
+General multilingual detection transcribes after a brief pause or in chunks during continuous speech. Speed depends on your device. Long backlogs can skip audio and trigger a warning. Translation may be inaccurate for short or mixed-language speech. In Settings, prepare browser translation for each direction on supported devices to reduce dependence on the free online service. For a private conversation, disable online translation first. Browser voice playback can still use a network service.
 
-The Live session uses a pinned Transformers.js runtime from jsDelivr and the multilingual [Whisper tiny model](https://huggingface.co/onnx-community/whisper-tiny) from Hugging Face. Audio is processed on your device. Online translations send text, including speech transcripts, to MyMemory if used. The synthetic English voice sample was generated with Flite and contains no recorded conversation.
+General multilingual detection uses a pinned Transformers.js runtime from jsDelivr and the multilingual [Whisper tiny model](https://huggingface.co/onnx-community/whisper-tiny) from Hugging Face. Audio is processed on your device. Online translations send text, including speech transcripts, to MyMemory if used. The synthetic English voice sample was generated with Flite and contains no recorded conversation.
 
 ## Text and turn-by-turn translation
 
@@ -56,6 +60,6 @@ Online translation sends text and speech transcripts to [MyMemory](https://mymem
 
 ## Test and package
 
-With Node.js 24 or later, run `node --test tests/*.mjs` in a shell that expands wildcards, or `node --test tests/engine.test.mjs tests/speech.test.mjs tests/live.test.mjs tests/bilingual.test.mjs` on Windows. The tests use simulated speech and network responses. For a real browser audio test, temporarily copy tests/audio-check.html into dist, open /audio-check.html on the local server and run the test. This streams the speech sample twice, checks segmentation and releases the browser tracks. Remove the temporary copy before hosting. Test physical microphone input and audio on your target devices too.
+With Node.js 24 or later, run `node --test tests/*.mjs` in a shell that expands wildcards, or `node --test tests/engine.test.mjs tests/speech.test.mjs tests/live.test.mjs tests/bilingual.test.mjs tests/continuous.test.mjs` on Windows. The tests use simulated speech and network responses. For a real browser audio test, temporarily copy tests/audio-check.html into dist, open /audio-check.html on the local server and run the test. This streams the speech sample twice, checks segmentation and releases the browser tracks. Remove the temporary copy before hosting. Test physical microphone input and audio on your target devices too.
 
 Run `python3 bundle.py` or `py bundle.py` after edits to refresh the optional source download in Settings. The bundle includes the files in this guide and excludes the generated ZIP itself.

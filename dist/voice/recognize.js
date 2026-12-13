@@ -52,7 +52,7 @@ function audio({key,samples,finish,cancel}){
   if(!item){
     const rec=new v.Recognizer(model,16000);
     rec.SetWords(true);
-    item={rec,last:'',ticks:0};
+    item={rec,last:'',ticks:0,count:0};
     tracks.set(key,item);
   }
   const {rec}=item;
@@ -62,11 +62,16 @@ function audio({key,samples,finish,cancel}){
       for(let k=0;k<n;k++)v.HEAPF32[ptr/4+k]=samples[i+k]*32768;
       rec.AcceptWaveform(ptr,n);
     }
-    item.ticks+=samples.length;
-    if(!finish&&item.ticks>=2560){
+    item.ticks+=samples.length;item.count+=samples.length;
+    if(!finish&&item.ticks>=1920){
       item.ticks=0;
       const text=JSON.parse(rec.PartialResult()).partial||'';
-      if(text&&item.last!==text){item.last=text;postMessage({kind:'draft',key,text})}
+      // Confirm a stable prefix even if the next word is slow to decode.
+      // Send just one confirmation per change to limit work on the main thread.
+      if(text&&text!==item.last){item.last=text;item.since=item.count;item.confirmed=false}
+      else if(!text||item.confirmed||item.count-item.since<3840)return;
+      else item.confirmed=true;
+      postMessage({kind:'draft',key,text,seconds:item.count/16000});
     }
   }
   if(finish){

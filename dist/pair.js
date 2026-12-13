@@ -1,3 +1,4 @@
+import {SentenceStream} from './sentences.js';
 import {phraseNumber} from './phrases.js';
 const codes=['en','hi'];
 const vocab={
@@ -20,45 +21,81 @@ export function choose(results){
   return Object.values(results).filter(x=>x.text).sort((a,b)=>rank(b.code,b.text,b.words)-rank(a.code,a.text,a.words))[0];
 }
 export class PairEngine{
-  constructor({notice,draft,complete,fail}){
-    Object.assign(this,{notice,draft,complete,fail});
+  constructor({notice,draft,complete,fail,englishModel="en",line}){
+    Object.assign(this,{notice,draft,complete,fail,englishModel,line});
+    this.loading={};this.available=new Set();this.awaiting={};
     this.workers={};this.open=new Map();this.pending=new Map();
     this.serial=0;this.stopped=false;this.backlog=[];this.progress={};
   }
-  async load(){
-    const jobs=codes.map(code=>new Promise((resolve,reject)=>{
+  // With a pinned speaker only one decoder loads or consumes microphone audio.
+  prepare(code){
+    if(this.loading[code])return this.loading[code];
+    this.awaiting[code]=[];
+    return this.loading[code]=new Promise((resolve,reject)=>{
       const w=new Worker(new URL('./voice/recognize.js',import.meta.url));
       this.workers[code]=w;
       const problem=()=>this.ready?this.fail():reject(Error('The speech pack could not be loaded.'));
       w.onerror=problem;
       w.onmessage=({data:m})=>{
         if(this.stopped)return;
-        if(m.kind==='ready'){resolve();return}
+        if(m.kind==='ready'){
+          this.available.add(code);
+          for(const frame of this.awaiting[code])w.postMessage(frame);
+          this.awaiting[code]=[];
+          resolve();
+          if(this.ready)this.notice('Listening for speech…');
+          return;
+        }
         if(m.kind==='error'){problem();return}
         if(m.kind==='loading'){
           this.progress[code]=m.downloaded;
           const mb=Math.round(Object.values(this.progress).reduce((a,b)=>a+b,0)/1048576);
-          this.notice(mb>=82?'Starting English and Hindi…':'Loading English and Hindi · '+mb+' MB');
+          const names=Object.keys(this.workers).length>1?'English and Hindi':code==='hi'?'Hindi':'English';
+          this.notice('Loading '+names+' · '+mb+' MB');
           return;
         }
         const item=this.pending.get(m.key);
         if(!item)return;
+        if(item.done||item.locked&&item.locked!==code)return;
         const final=m.kind==='final';
         item.results[code]={code,text:m.text,words:m.words||[],final};
         // An exact multi-word match or a strong complete clause does not need
         // to wait for the slower, less likely decoder.
         const confident=final&&m.text&&((m.words?.length>=2&&phraseNumber(m.text,code)>=0)
           ||(m.words?.length>=4&&rank(code,m.text,m.words)>1.39));
-        if(final&&(confident||item.codes.every(lang=>item.results[lang]?.final))){
+        if(final&&(item.locked||confident||item.codes.every(lang=>item.results[lang]?.final))){
           item.done=true;
           this.drain();
         }else if(!item.done){
           const best=choose(item.results);
-          if(best)this.draft(item,best);
+          if(best){
+            const isFirst=this.pending.keys().next().value===item.key;
+            if(!this.line||!isFirst||best.final){
+              if(!item.locked)this.draft(item,best);
+              return;
+            }
+            // Another decoder's update cannot confirm this language's words.
+            if(best.code!==code&&item.draftLang===best.code)return;
+            if(item.draftLang!==best.code){
+              item.draftLang=best.code;item.slicer=new SentenceStream();
+            }
+            const {segments,tail}=item.slicer.update(best.text);
+            if(segments.length){
+              item.locked=best.code;
+              const now=Math.min(item.end,item.start+(m.seconds??(item.end-item.start)));
+              this.emitLines(item,best.code,segments,now);
+              // Keep the chosen language for the rest of this same utterance.
+              // The other worker still receives the final release message.
+            }
+            this.draft(item,{...best,text:tail});
+          }
         }
       };
-      w.postMessage({code});
-    }));
+      w.postMessage({code:code==="en"?this.englishModel:code});
+    });
+  }
+  async load(lock='auto'){
+    const jobs=(codes.includes(lock)?[lock]:codes).map(code=>this.prepare(code));
     let timeout;
     try{
       await Promise.race([Promise.all(jobs),new Promise((_,reject)=>timeout=setTimeout(()=>reject(Error('Download timed out.')),160000))]);
@@ -68,12 +105,33 @@ export class PairEngine{
     for(const entry of this.backlog)this.feed(...entry);
     this.backlog=[];
   }
+  emitLines(item,code,segments,until){
+    let from=item.cursor??item.start;
+    let remaining=segments.reduce((n,x)=>n+x.length,0);
+    for(const text of segments){
+      const end=from+Math.max(0,until-from)*text.length/remaining;
+      this.line({start:from,end,source:item.source,key:item.key},{code,text});
+      remaining-=text.length;
+      item.cursor=from=end;
+    }
+  }
+  send(code,frame){
+    if(this.available.has(code)){this.workers[code].postMessage(frame);return}
+    if(!this.loading[code])this.prepare(code).catch(()=>{if(!this.stopped)this.fail()});
+    this.awaiting[code].push(frame);
+  }
   drain(){
     // The two recognizers run concurrently. Commit in the original speaking order.
     for(const [key,item] of this.pending){
       if(!item.done)break;
       this.pending.delete(key);
-      this.complete(item,choose(Object.values(item.results).filter(v=>v.final)));
+      const best=item.locked?item.results[item.locked]:choose(Object.values(item.results).filter(v=>v.final));
+      if(best&&this.line){
+        const decoder=item.draftLang===best.code?item.slicer:new SentenceStream();
+        const {segments}=decoder.update(best.text,true);
+        this.emitLines(item,best.code,segments,item.end);
+      }
+      this.complete(item,best);
     }
   }
   feed(frame,lock='auto'){
@@ -95,7 +153,7 @@ export class PairEngine{
       this.pending.set(item.key,item);this.open.set(source,item);
     }
     item.end+=samples.length/16000;
-    for(const lang of item.codes)this.workers[lang].postMessage({key:item.key,samples,finish});
+    for(const lang of item.codes)this.send(lang,{key:item.key,samples,finish});
     if(finish)this.open.delete(source);
   }
   cancel(source){
@@ -104,14 +162,14 @@ export class PairEngine{
       if(source&&item.source!==source)continue;
       this.pending.delete(key);
       if(this.open.get(item.source)===item){
-        for(const lang of item.codes)this.workers[lang].postMessage({key,cancel:true});
+        for(const lang of item.codes)this.send(lang,{key,cancel:true});
         this.open.delete(item.source);
       }
     }
     this.drain();
   }
   stop(){
-    this.stopped=true;this.backlog=[];this.open.clear();this.pending.clear();
+    this.stopped=true;this.backlog=[];this.awaiting={};this.open.clear();this.pending.clear();
     for(const w of Object.values(this.workers))w.terminate();
   }
 }

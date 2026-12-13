@@ -131,3 +131,21 @@
 #draftTranslation{font-weight:570;color:#08614b;font-size:1.1rem}
 #speakerLock [aria-pressed=true]{background:#08614b;color:white}
 #speakerLock button:disabled{opacity:.6}
+
+.language-option{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 12px;font-size:.94rem;font-weight:530}
+.language-option select{min-width:0;width:50%;font-size:.94rem;min-height:40px}
+#headphoneHint{margin:2px 0 8px}
+#draftWords{color:#315b4e}
+#draftLabel{color:#08765d}
+#stream .capItem{scroll-margin-bottom:8px}
+#liveState{flex-wrap:wrap}
+@media(max-width:740px){.language-option{margin:4px 0 8px}.language-option select{min-height:36px}}
+
+/* Give captions the space occupied by inactive setup controls on phones. */
+@media(max-width:740px){
+ .isRunning #liveInputs:disabled,.isRunning #fastLabel,.isRunning #fastNote,.isRunning #lockHelp{display:none}
+ .isRunning #speakerLock{margin-bottom:6px}
+ .isRunning .liveForm{padding-bottom:11px}
+ .isRunning #stream:not(:has(.capEmpty)){height:clamp(185px,35dvh,345px)}
+ .isRunning #draft{max-height:15dvh}
+}

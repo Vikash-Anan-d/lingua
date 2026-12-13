@@ -50,6 +50,11 @@
             <label>Speech language<select id="spoken" aria-label="Speech language"></select></label>
             <label>My language<select id="home" aria-label="My language"></select></label>
           </div>
+          <label id="englishOptions" class="language-option" hidden>English accent
+            <select id="englishLocale" aria-label="English accent">
+              <option value="en-IN">India</option><option value="en-US">United States</option>
+            </select>
+          </label>
           <label class="switchLine" id="bothLabel"><input class="switch" type="checkbox" id="both">Translate both ways</label>
           <label class="switchLine" id="addMicLabel" hidden><input class="switch" type="checkbox" id="addMic">Include my microphone</label>
           <p class="muted" id="directionHint"></p>
@@ -57,7 +62,7 @@
         <div id="speakerLock" hidden>
           <label id="fastLabel" class="switchLine" hidden><input class="switch" type="checkbox" id="fastMic">Fast mic</label>
           <p id="fastNote" class="muted" hidden>Browser dictation may process audio online. Choose the speaker below.</p>
-          <div class="sourceTabs" role="group" aria-label="Current speaker">
+          <div class="sourceTabs" role="group" id="speakerButtons" aria-label="Current speaker">
             <button id="detectBoth" aria-pressed="true">Auto</button>
             <button id="lockEnglish" aria-pressed="false">English</button>
             <button id="lockHindi" aria-pressed="false" lang="hi">हिन्दी</button>
@@ -65,6 +70,7 @@
           <p class="muted" id="lockHelp"></p>
         </div>
         <label class="switchLine"><input type="checkbox" class="switch" id="aloud">Speak translations</label>
+        <p id="headphoneHint" class="muted" hidden>Use headphones so the microphone hears you clearly during playback.</p>
         <div class="startRow">
           <button class="pill primary" id="startLive"><i data-i="wave"></i>Start listening</button>
           <button class="pill speak" id="pauseLive" hidden><i data-i="pause"></i>Pause</button>
