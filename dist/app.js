@@ -552,7 +552,9 @@ if($('studio')&&typeof location!=='undefined'){
   $('liveTab').onclick=()=>activate('live');
   $('single').onclick=()=>activate('translate');
   $('dual').onclick=()=>activate('conversation');
-  if(location.hash==='#live')openLive();
+  // Private sign-in preserves the query but can remove the fragment.
+  const pairLink=new URLSearchParams(location.search).get('pair')==='en-hi';
+  if(location.hash==='#live'||(!location.hash&&pairLink))openLive();
   if(location.hash==='#conversation')mode(true);
   window.addEventListener('hashchange',()=>activate(location.hash.slice(1)));
 }
