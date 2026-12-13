@@ -1,32 +1,51 @@
-// A 16 kHz, 20 ms stream. Retain short pauses and pre-roll to avoid clipping consonants.
-export class Segmenter{
-  constructor(emit){this.emit=emit;this.reset()}
-  reset(){this.pre=[];this.audio=[];this.quiet=0;this.voiced=0;this.floor=.001;this.hot=0}
+// One 20 ms mono frame at 16 kHz. Prefer word gaps to cutting continuous speech.
+export class Segmenter {
+  constructor(emit,feed){this.emit=emit;this.feed=feed;this.reset()}
+  reset(){
+    this.pre=[];this.audio=[];this.quiet=0;this.voiced=0;this.hot=0;
+    this.floor=.00055;this.peak=0;this.sent=0;
+  }
   push(samples,now){
     let energy=0;
-    for(const s of samples)energy+=s*s;
+    for(const v of samples)energy+=v*v;
     const rms=Math.sqrt(energy/samples.length);
-    const loud=rms>Math.max(.004,Math.min(.028,this.floor*3.1));
+    const noise=Math.min(.019,this.floor*2.8);
+    const loud=rms>Math.max(.00145,noise,Math.min(.009,this.peak*.042));
     if(!this.audio.length){
-      if(!loud)this.floor=.97*this.floor+.03*rms;
-      this.pre.push(samples);if(this.pre.length>14)this.pre.shift();
+      if(!loud)this.floor=.96*this.floor+.04*rms;
+      this.pre.push(samples);if(this.pre.length>12)this.pre.shift();
       this.hot=loud?this.hot+1:0;
       if(this.hot>=2){
         this.audio=this.pre;this.pre=[];
-        this.start=Math.max(0,now-this.audio.length*.02);this.voiced=2;
+        this.start=Math.max(0,now-this.audio.length*.02);this.voiced=2;this.peak=rms;
       }
     }else{
+      this.peak=Math.max(this.peak*.984,rms);
       this.audio.push(samples);
       if(loud){this.voiced++;this.quiet=0}else this.quiet++;
-      if(this.quiet>=31||this.audio.length>=430)this.flush(now);
+      const n=this.audio.length;
+      if(this.feed&&this.voiced>=9&&n-this.sent>=8&&this.quiet<4)this.send(n,false);
+      // Short phrases finish after 380 ms. For flowing speech, use the first
+      // word gap after ~2.4 s, with a hard upper bound to limit caption lag.
+      if(this.quiet>=19||(n>=119&&this.quiet>=8)||n>=210)this.flush(now);
     }
     return rms;
   }
+  send(until,finish){
+    const samples=new Float32Array(Math.max(0,until-this.sent)*320);
+    for(let i=this.sent;i<until;i++)samples.set(this.audio[i],(i-this.sent)*320);
+    this.sent=until;
+    this.feed({samples,start:this.start,finish});
+  }
   flush(now){
-    if(this.voiced>=12){
+    if(this.voiced>=9){
+      if(this.feed){
+        this.send(this.audio.length-Math.max(0,this.quiet-6),true);
+        this.reset();return;
+      }
       const output=new Float32Array(this.audio.length*320);
       this.audio.forEach((a,i)=>output.set(a,i*320));
-      this.emit({samples:output,start:this.start,end:Math.max(this.start+.3,now-this.quiet*.02)});
+      this.emit({samples:output,start:this.start,end:Math.max(this.start+.25,now-this.quiet*.02)});
     }
     this.reset();
   }

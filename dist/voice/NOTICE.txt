@@ -1,0 +1,8 @@
+Vosk models and Vosk API by Alpha Cephei Inc. Apache License 2.0.
+https://alphacephei.com/vosk/models/vosk-model-small-hi-0.22.zip
+https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+The original model directories were repackaged as segmented gzip archives.
+Runtime extracted from vosk-browser 0.0.8 by Ciaran O'Reilly, Apache License 2.0.
+https://github.com/ccoreilly/vosk-browser
+The generated worker wrapper was replaced for streaming two independent
+recognizers. The underlying WebAssembly was left unchanged.

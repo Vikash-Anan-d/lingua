@@ -122,3 +122,12 @@
 .packLine strong{font-size:.93rem;font-weight:570}
 .packLine p{font-size:.83rem}
 .packLine .pill{padding:0 10px;font-size:.88rem;min-height:36px}
+
+#speakerLock{margin:0 0 11px}
+#speakerLock button{min-height:36px}
+#lockHelp{margin:6px 0 0}
+#draft{border-left:3px solid var(--green);padding:7px 12px;background:#ffffffbf;border-radius:4px 12px 12px 4px;margin:2px 0 9px;overflow-wrap:anywhere;max-height:10rem;overflow:auto}
+#draft p{margin:2px 0;line-height:1.4}
+#draftTranslation{font-weight:570;color:#08614b;font-size:1.1rem}
+#speakerLock [aria-pressed=true]{background:#08614b;color:white}
+#speakerLock button:disabled{opacity:.6}

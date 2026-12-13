@@ -42,7 +42,7 @@ test('brief clicks stay below the minimum and long speech is bounded',()=>{
   for(let i=0;i<80;i++)v.push(i<5?sound:silence,i*.02);
   assert.equal(rows.length,0);
   for(let i=0;i<930;i++)v.push(sound,2+i*.02);
-  assert.equal(rows.length,2);assert.ok(rows.every(x=>x.samples.length<=430*320));
+  assert.equal(rows.length,4);assert.ok(rows.every(x=>x.samples.length<=210*320));
 });
 test('missing audio and permission races release the shared tracks',()=>{
   let stopped=0;

@@ -4,6 +4,7 @@ export class Inference {
     this.worker=new Worker(new URL('./whisper.js',import.meta.url),{type:'module'});
     this.worker.onmessage=({data})=>{
       if(data.kind==='progress')notify(data.message);
+      else if(data.kind==='partial')this.pending?.partial?.(data);
       else if(data.kind==='failure')this.fail(Error(data.message));
       else if(this.pending){const task=this.pending;this.pending=null;clearTimeout(task.timer);task.resolve(data)}
     };
@@ -16,17 +17,17 @@ export class Inference {
     this.fail(new DOMException('Stopped','AbortError'));
     this.worker.terminate();
   }
-  request(data){
+  request(data,partial){
     if(this.pending)throw Error('Speech engine is busy.');
     return new Promise((resolve,reject)=>{
-      this.pending={resolve,reject,timer:setTimeout(()=>this.fail(Error('Speech engine timed out.')),data.kind==='load'?180000:75000)};
+      this.pending={resolve,reject,partial,timer:setTimeout(()=>this.fail(Error('Speech engine timed out.')),data.kind==='load'?180000:75000)};
       this.worker.postMessage(data,data.samples?[data.samples.buffer]:[]);
     });
   }
 }
 export class Capture {
-  constructor({clock,chunk,level,end}){
-    Object.assign(this,{clock,chunk,level,end});
+  constructor({clock,chunk,level,end,feed}){
+    Object.assign(this,{clock,chunk,level,end,feed});
     this.nodes=[];this.streams=[];this.stopped=false;this.paused=false;
   }
   track(stream,source){
@@ -65,7 +66,7 @@ export class Capture {
       // Only the audio stream enters Web Audio. The video track is never read or displayed.
       const src=this.ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
       const node=new AudioWorkletNode(this.ctx,'lingua-mono',{channelCount:1,channelCountMode:'explicit'});
-      const segment=new Segmenter(t=>this.chunk({...t,source}));
+      const segment=new Segmenter(t=>this.chunk({...t,source}),this.feed?(t=>this.feed({...t,source})):null);
       node.port.onmessage=({data})=>{
         if(this.stopped||this.paused||this.hush&&(source==='mic'||this.system))return;
         this.level(segment.push(data,this.clock()));

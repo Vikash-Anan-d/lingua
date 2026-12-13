@@ -54,6 +54,16 @@
           <label class="switchLine" id="addMicLabel" hidden><input class="switch" type="checkbox" id="addMic">Include my microphone</label>
           <p class="muted" id="directionHint"></p>
         </fieldset>
+        <div id="speakerLock" hidden>
+          <label id="fastLabel" class="switchLine" hidden><input class="switch" type="checkbox" id="fastMic">Fast mic</label>
+          <p id="fastNote" class="muted" hidden>Browser dictation may process audio online. Choose the speaker below.</p>
+          <div class="sourceTabs" role="group" aria-label="Current speaker">
+            <button id="detectBoth" aria-pressed="true">Auto</button>
+            <button id="lockEnglish" aria-pressed="false">English</button>
+            <button id="lockHindi" aria-pressed="false" lang="hi">हिन्दी</button>
+          </div>
+          <p class="muted" id="lockHelp"></p>
+        </div>
         <label class="switchLine"><input type="checkbox" class="switch" id="aloud">Speak translations</label>
         <div class="startRow">
           <button class="pill primary" id="startLive"><i data-i="wave"></i>Start listening</button>
@@ -66,6 +76,7 @@
           <button id="popout" class="sub"><i data-i="float"></i>Float captions</button>
         </div>
         <div id="stream" aria-live="polite" role="log" aria-label="Live transcript"></div>
+        <div id="draft" hidden><span id="draftLabel" class="meta"></span><p dir="auto" id="draftWords"></p><p dir="auto" id="draftTranslation"></p></div>
         <div id="liveState" role="status"><span id="level" aria-hidden="true"></span><span id="phase"></span></div>
         <div class="compose reply">
           <textarea rows="1" id="liveText" dir="auto" placeholder="Type a message…" maxlength="2000" aria-label="Text for live translation"></textarea>
