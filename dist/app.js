@@ -1,6 +1,8 @@
+import {createLive} from './live.js';
+import {detectText} from './detect.js';
 import {languages as L, latinHindi, phraseNumber} from './phrases.js';
 import {icon,flag} from './icons.js';
-import {interpret,MAX,browserAvailable,phrasebook} from './engine.js';
+import {interpret,MAX,browserAvailable,phrasebook,preparePair} from './engine.js';
 const $=id=>document.getElementById(id);
 const el=(tag,cls='',value='')=>{const node=document.createElement(tag);node.className=cls;node.textContent=value;return node};
 function btn(cls,name,title,action){
@@ -16,11 +18,12 @@ function put(key,value){
   try{localStorage.setItem('lingua.v1.'+key,JSON.stringify(value))}
   catch{toast('Browser storage unavailable. Changes last until you close this page.')}
 }
-const prefs={allowOnline:true,autoplay:false,rate:1,history:true,...get('prefs',{})};
+const prefs={home:"hi",autoText:true,allowOnline:true,autoplay:false,rate:1,history:true,...get('prefs',{})};
 const recent=()=>get('recent',[]).filter(x=>L[x.from]&&L[x.to]);
 let past=prefs.history?recent():[], saved=get('saved',[]).filter(x=>L[x.from]&&L[x.to]);
 let pair=get('pair',['en','hi']);
 if(!L[pair[0]]||!L[pair[1]]||pair[0]===pair[1])pair=['en','hi'];
+let liveController,liveOpen=false;
 let current=null,chat=false,writer=0,turns=[],deck=[0,1,2,3],active=null,recording=null,playing=null,toastTimer;
 const dialog=$('modal'),body=$('contents'),input=$('input'),message=$('message');
 function toast(text){
@@ -86,6 +89,8 @@ function langButton(index){
   b.title=(index?'Translate to ':'Translate from ')+lang.name;
 }
 function controls(){
+  $('autoToggle').checked=prefs.autoText;
+  $('autoText').hidden=chat;
   const hasInput=!!input.value.trim(),hasAnswer=!!current;
   $('counter').textContent=input.value.length.toLocaleString('en-US')+' / 2,000';
   $('clear').hidden=!input.value||!!recording;
@@ -140,6 +145,10 @@ function setPair(next,restore=null){
 function swap(){
   abortMic();
   const t=current;
+  if(pair[0]===pair[1]){
+    const other=pair[0]===prefs.home?(prefs.home==='en'?'hi':'en'):prefs.home;
+    setPair([pair[0],other]);if(input.value.trim())run(false,true);return;
+  }
   if(t)input.value=t.answer;
   setPair([pair[1],pair[0]],t?{...t,from:t.to,to:t.from,text:t.answer,answer:t.text}:null);
 }
@@ -157,8 +166,9 @@ function languagePicker(index){
       const chosen=l.code===pair[index];
       const b=btn('option'+(chosen?' on':''),'',l.name,()=>{
         dialog.close();
-        if(chosen)return;
-        if(l.code===pair[1-index])return swap();
+        if(chosen&&(!prefs.autoText||index===1||chat))return;
+        if(!chat&&index===0){prefs.autoText=false;put('prefs',prefs);controls()}
+        if(l.code===pair[1-index]&&pair[0]!==pair[1])return swap();
         const submitted=!!current;
         const next=pair.slice();next[index]=l.code;setPair(next);
         if(!chat&&submitted&&input.value.trim()&&!current&&index===1)run();
@@ -174,8 +184,22 @@ function languagePicker(index){
   field.onkeydown=e=>{if(e.key==='Enter')list.querySelector('button')?.click()};
   if(matchMedia('(min-width: 741px)').matches)field.focus();
 }
+function openLive(){
+  if(liveOpen)return;
+  abortMic();resetJob();stopAudio();liveOpen=true;
+  for(const id of ['classic','quick','foot'])$(id).hidden=true;
+  $('studio').hidden=false;
+  for(const id of ['single','dual','liveTab'])$(id).setAttribute('aria-pressed',id==='liveTab');
+  liveController.refresh();
+}
 function mode(value){
-  if(chat===value)return;
+  if(!liveOpen&&chat===value)return;
+  if(value&&pair[0]===pair[1])setPair([pair[0]==='en'?'hi':'en',pair[1]]);
+  if(liveOpen){
+    liveController.stop();liveController.closeFloat();liveOpen=false;
+    for(const id of ['classic','quick','foot'])$(id).hidden=false;
+    $('studio').hidden=true;$('liveTab').setAttribute('aria-pressed',false);
+  }
   abortMic();resetJob();stopAudio();chat=value;
   $('single').setAttribute('aria-pressed',!chat);$('dual').setAttribute('aria-pressed',chat);
   $('standard').hidden=chat;$('discussion').hidden=!chat;
@@ -190,7 +214,7 @@ function showPhrases(){
       abortMic();resetJob();stopAudio();
       (chat?message:input).value=text;
       if(!chat)display(null);
-      run();
+      run(false,true);
       if(matchMedia('(max-width:740px)').matches)$('standard').parentElement.scrollIntoView({block:'nearest'});
     });
     b.innerHTML='<span class="pic">'+icon(symbols[i])+'</span>';
@@ -226,20 +250,29 @@ function renderTurns(bottom=true){
   log.scrollTop=bottom?log.scrollHeight:scroll;
 }
 function resize(){message.style.height='auto';message.style.height=Math.min(110,message.scrollHeight)+'px'}
-async function run(device=false){
+async function run(device=false,manual=false){
   if(recording)return;
   if(active){resetJob();return}
   stopAudio();
   const field=chat?message:input,text=field.value.trim(),idx=chat?writer:0;
   if(!text){field.focus();status('Type a message or tap the microphone to speak.');return}
-  const from=pair[idx],to=pair[1-idx];
+  let from=pair[idx],to=pair[1-idx];
   if(!chat)display(null);
   const controller=new AbortController();active=controller;controls();
   const report=v=>{if(active===controller)status(v)};
   try{
-    const {answer,via}=await interpret({text,from,to,signal:controller.signal,allowOnline:prefs.allowOnline,device,report});
+    if(!manual&&!chat&&prefs.autoText){
+      report('Detecting language…');
+      const code=await detectText(text,from);
+      if(controller!==active)return;
+      if(code!==from){
+        from=code;pair=[from,to];langButton(0);input.lang=from;showPhrases();
+      }
+    }
+    const {answer,via}=from===to?{answer:text,via:'Original'}:await interpret({text,from,to,signal:controller.signal,allowOnline:prefs.allowOnline,device,report});
     if(active!==controller)return;
     const t={text,from,to,answer,via};status();remember(t);
+    if(from===to)status('This is already in '+L[to].name+'. Choose a different output language to translate it.');
     if(chat){
       turns.push(t);message.value='';writerTo(1-idx);resize();renderTurns();
     }else display(t);
@@ -303,8 +336,67 @@ function collection(isSaved){
     row.append(entry,del);body.append(row);
   }
 }
+function packOptions(){
+  const panel=el('details','packs');
+  panel.append(el('summary','','Prepare on-device translation'));
+  const info=el('p','muted','Prepare both directions before a long session. The first use may download a language pack. Your browser manages the files.');
+  panel.append(info);
+  if(!globalThis.Translator){
+    info.textContent='Browser translation isn’t available here. Try desktop Chrome. The built-in phrasebook works without a translation service.';
+    return panel;
+  }
+  const langs=el('div','selects');
+  const fields=[0,1].map(index=>{
+    const label=el('label','',index?'My language':'Other language'),field=el('select');
+    for(const lang of Object.values(L).sort((a,b)=>a.name.localeCompare(b.name)))field.add(new Option(lang.name,lang.code));
+    field.value=index?prefs.home:pair.find(x=>x!==prefs.home)||(prefs.home==='en'?'hi':'en');
+    label.append(field);langs.append(label);return field;
+  });
+  const choices=el('div','preps');
+  function refresh(){
+    choices.replaceChildren();
+    if(fields[0].value===fields[1].value){choices.append(el('p','muted','Choose two different languages.'));return}
+    for(const i of [0,1]){
+      const from=fields[i].value,to=fields[1-i].value;
+      const line=el('div','packLine'),lbl=L[from].name+' to '+L[to].name;
+      const result=el('p','muted','Checking support…');result.role='status';
+      const prepare=action('Prepare',async()=>{
+        const controller=new AbortController();
+        const cancel=()=>controller.abort();
+        dialog.addEventListener('close',cancel,{once:true});
+        prepare.disabled=true;fields.forEach(f=>f.disabled=true);
+        try{
+          await preparePair(from,to,controller.signal,t=>result.textContent=t);
+          result.textContent='Ready on this device';prepare.hidden=true;
+        }catch{
+          result.textContent='Couldn’t prepare this pair. Check the connection and try again.';
+          prepare.disabled=false;
+        }finally{
+          fields.forEach(f=>f.disabled=false);dialog.removeEventListener('close',cancel);
+        }
+      });
+      prepare.className='pill speak';prepare.hidden=true;
+      const description=el('div');description.append(el('strong','',lbl),result);line.append(description,prepare);choices.append(line);
+      browserAvailable(from,to).then(state=>{
+        prepare.hidden=!['downloadable','downloading'].includes(state);
+        result.textContent=state==='available'?'Ready on this device':state==='unavailable'?'Unavailable in this browser':'Language pack required';
+      });
+    }
+  }
+  fields.forEach(x=>x.onchange=refresh);
+  panel.ontoggle=()=>{if(panel.open)refresh()};
+  panel.append(langs,choices);
+  return panel;
+}
 function settings(){
   openModal('Settings');
+  const langLabel=el('label','setting'),group=el('div');
+  group.append(el('span','','My language'),el('p','','Default output for Live and new text translations.'));
+  const choose=el('select');choose.setAttribute('aria-label','My default language');
+  for(const lang of Object.values(L).sort((a,b)=>a.name.localeCompare(b.name)))choose.add(new Option(lang.name,lang.code));
+  choose.value=prefs.home;choose.disabled=!!liveController?.running();
+  choose.onchange=()=>setHome(choose.value);
+  langLabel.append(group,choose);body.append(langLabel);
   function setting(key,title,info,options){
     const label=el('label','setting'),group=el('div');
     group.append(el('span','',title),el('p','',info));
@@ -316,16 +408,18 @@ function settings(){
     }else{
       control.type='checkbox';control.role='switch';control.checked=prefs[key];
     }
+    if(key==='allowOnline'&&liveController?.running())control.disabled=true;
     control.onchange=()=>{
       prefs[key]=options?Number(control.value):control.checked;
       put('prefs',prefs);
       if(key==='allowOnline')resetJob();
       if(key==='history'&&!prefs.history){past=[];put('recent',[])}
-      controls();
+      controls();liveController?.refresh();
     };
     label.append(group,control);body.append(label);
   }
-  setting('autoplay','Speak translations','Play the translation when it appears. Some browsers require a tap on Listen.');
+  setting('autoText','Detect typed language','In Text & voice, identify the language on submission. Turn this off to use your selection. Live can also detect spoken languages.');
+  setting('autoplay','Read text & conversations','Play each result outside Live. Some browsers require a tap on Listen.');
   setting('rate','Playback speed','Applies to both languages.',[0.65,0.8,1,1.2,1.5]);
   setting('history','Keep history','Store the last 60 translations in this browser. Turning this off clears history. Bookmarks stay saved.');
   setting('allowOnline','Online text translation','Use MyMemory when a built-in phrase or ready browser model is unavailable. Turn off to use only phrases and your browser’s Translator, which may download a language pack.');
@@ -333,7 +427,7 @@ function settings(){
   info.innerHTML='<p><strong>Text and voice privacy</strong></p><p>Online translation sends the text you submit, including voice transcripts, to <a href="https://mymemory.translated.net/doc/usagelimits.php" target="_blank" rel="noopener noreferrer">MyMemory</a>. Free daily limits apply. Avoid sending private information.</p><p>Your browser may send speech or playback text to its own service, even with online text translation off. Lingua never saves audio. Voice support varies by browser and language.</p><p>Changing the target language can translate the current text again. Conversation transcripts stay in this tab until cleared or reloaded. Individual turns follow your history setting.</p>';
   const download=el('a','sourceLink','Download source code (.zip)');
   download.href='./Lingua-source.zip';download.download='Lingua-source.zip';
-  body.append(info,download);
+  body.append(packOptions(),info,download);
 }
 $('settings').onclick=$('privacy').onclick=settings;
 $('saved').onclick=()=>collection(true);$('history').onclick=()=>collection(false);
@@ -341,30 +435,30 @@ $('saved').onclick=()=>collection(true);$('history').onclick=()=>collection(fals
 function stopAudio(){
   if(!playing)return;
   const old=playing;playing=null;
-  old.button?.classList.remove('playing');clearTimeout(old.timer);
+  old.button?.classList.remove('playing');clearTimeout(old.timer);old.finished?.(false);
   window.speechSynthesis?.cancel();
 }
-function read(text,language,button){
+function read(text,language,button,finished){
   if(!text)return;
   abortMic();
-  const toggle=playing?.button===button;stopAudio();if(toggle)return;
+  const toggle=playing?.button===button;stopAudio();if(toggle){finished?.(false);return}
   const synth=window.speechSynthesis;
-  if(!synth||!window.SpeechSynthesisUtterance){toast('This browser doesn’t support spoken playback.');return}
+  if(!synth||!window.SpeechSynthesisUtterance){toast('This browser doesn’t support spoken playback.');finished?.(false);return}
   const lang=L[language],voices=synth.getVoices();
   const voice=voices.find(v=>v.lang.replace('_','-')===lang.locale)||voices.find(v=>v.lang.split(/[-_]/)[0]===language);
-  if(voices.length&&!voice){toast('No '+lang.name+' voice found. Add one in your device’s speech settings.');return}
+  if(voices.length&&!voice){toast('No '+lang.name+' voice found. Add one in your device’s speech settings.');finished?.(false);return}
   const utterance=new SpeechSynthesisUtterance(text);
   utterance.lang=lang.locale;utterance.rate=prefs.rate;
   if(voice)utterance.voice=voice;
-  const now={button,utterance};playing=now;button?.classList.add('playing');
+  const now={button,utterance,finished};playing=now;button?.classList.add('playing');
   const done=err=>{
     if(playing!==now)return;
-    button?.classList.remove('playing');playing=null;clearTimeout(now.timer);
+    button?.classList.remove('playing');playing=null;clearTimeout(now.timer);finished?.(!err);
     if(err)toast('Couldn’t play '+lang.name+'. Check your device’s speech settings or tap Listen again.');
   };
   utterance.onend=()=>done(false);
   utterance.onerror=()=>done(true);
-  utterance.onstart=()=>clearTimeout(now.timer);
+  utterance.onstart=()=>{clearTimeout(now.timer);now.timer=setTimeout(()=>{if(playing===now)stopAudio()},Math.max(15000,text.length*340))};
   now.timer=setTimeout(()=>{if(playing===now){stopAudio();toast('Playback unavailable. Try a voice in your device settings.')}},8500);
   try{synth.speak(utterance)}catch{done(true)}
 }
@@ -430,7 +524,7 @@ function microphone(id,index){
     clearTimeout(m.timer);recording=null;field.value=transcript.slice(0,MAX);controls();
     if(transcript.length>MAX){status('That recording exceeded 2,000 characters. Check the shortened text before translating.',true);return}
     if(!m.final){status('Check the transcript, then tap Translate.');return}
-    run();
+    run(false,true);
   };
   try{rec.start()}catch{fail('Microphone unavailable. Check browser permissions or type a message.')}
 }
@@ -442,3 +536,23 @@ document.addEventListener('keydown',e=>{
 });
 window.speechSynthesis?.getVoices();
 setPair(pair);
+function setHome(code){
+  if(!L[code])return;
+  prefs.home=code;put('prefs',prefs);
+  const next=pair[0]===code?[pair[1]===code?(code==='en'?'hi':'en'):pair[1],code]:[pair[0],code];
+  setPair(next);liveController?.refresh();
+}
+$('autoToggle').onchange=()=>{prefs.autoText=$('autoToggle').checked;put('prefs',prefs);status()};
+if($('studio')&&typeof location!=='undefined'){
+  liveController=createLive({prefs,save:()=>put('prefs',prefs),getPair:()=>pair.slice(),setHome,toast,copy,openModal,body,dialog,confirmClear,read,stopAudio});
+  function activate(which){
+    if(which==='live')openLive();else mode(which==='conversation');
+    history.replaceState(null,'','#'+which);
+  }
+  $('liveTab').onclick=()=>activate('live');
+  $('single').onclick=()=>activate('translate');
+  $('dual').onclick=()=>activate('conversation');
+  if(location.hash==='#live')openLive();
+  if(location.hash==='#conversation')mode(true);
+  window.addEventListener('hashchange',()=>activate(location.hash.slice(1)));
+}

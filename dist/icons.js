@@ -1,4 +1,12 @@
 const paths = {
+wave:'<path d="M2 10v4m4-9v14m4-17v20m4-16v12m4-15v18m4-12v6"/>',
+monitor:'<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+float:'<rect x="2" y="4" width="20" height="16" rx="2"/><rect x="11" y="10" width="8" height="7" rx="1"/>',
+pause:'<rect x="5" y="4" width="4" height="16" rx="1" fill="currentColor"/><rect x="15" y="4" width="4" height="16" rx="1" fill="currentColor"/>',
+play:'<path d="M6 4v16l14-8z" fill="currentColor"/>',
+globe:'<circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 12h18"/>',
+download:'<path d="M3 15v4q0 2 2 2h14q2 0 2-2v-4M12 3v12m-5-5 5 5 5-5"/>',
+
 history:'<path d="M3 5v5h5M3.4 10A9 9 0 1 1 5 18M12 7v5l3.5 2"/>',
 bookmark:'<path d="M5.5 5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v16L12 17l-6.5 4Z"/>',
 settings:'<path d="m9.5 3 .5-1h4l.8 2.4 2.1 1.2 2.5-.5 2 3.5-1.7 2v2.8l1.7 2-2 3.5-2.5-.5-2.1 1.2L14 22h-4l-.8-2.4-2.1-1.2-2.5.5-2-3.5 1.7-2v-2.8l-1.7-2 2-3.5 2.5.5 2.1-1.2Z"/><circle cx="12" cy="12" r="3.4"/>',

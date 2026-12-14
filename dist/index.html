@@ -9,6 +9,7 @@
 <link rel="icon" href="./mark.svg">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="./inter.woff2">
 <link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./live.css">
 </head>
 <body>
 <header>
@@ -30,12 +31,62 @@
       <div class="modes" role="group" aria-label="Mode">
         <button id="single" aria-pressed="true"><i data-i="translate"></i>Text &amp; voice</button>
         <button id="dual" aria-pressed="false"><i data-i="chat"></i>Conversation</button>
+        <button id="liveTab" aria-pressed="false"><i data-i="wave"></i>Live</button>
       </div>
     </div>
   </div>
-  <section class="workspace" aria-label="Translator">
+  <section id="studio" hidden aria-label="Live interpreter">
+    <div class="workspace liveGrid">
+      <div class="liveForm">
+        <h2>Live interpreter</h2>
+        <fieldset id="liveInputs">
+          <legend>Audio source</legend>
+          <div class="sourceTabs">
+            <button id="room" aria-pressed="true"><i data-i="mic"></i>Microphone</button>
+            <button id="shared" aria-pressed="false"><i data-i="monitor"></i>Tab or screen</button>
+          </div>
+          <p id="sourceHint" class="muted"></p>
+          <div class="selects">
+            <label>Speech language<select id="spoken" aria-label="Speech language"></select></label>
+            <label>My language<select id="home" aria-label="My language"></select></label>
+          </div>
+          <label class="switchLine" id="bothLabel"><input class="switch" type="checkbox" id="both">Translate both ways</label>
+          <label class="switchLine" id="addMicLabel" hidden><input class="switch" type="checkbox" id="addMic">Include my microphone</label>
+          <p class="muted" id="directionHint"></p>
+        </fieldset>
+        <label class="switchLine"><input type="checkbox" class="switch" id="aloud">Speak translations</label>
+        <div class="startRow">
+          <button class="pill primary" id="startLive"><i data-i="wave"></i>Start listening</button>
+          <button class="pill speak" id="pauseLive" hidden><i data-i="pause"></i>Pause</button>
+        </div>
+      </div>
+      <div class="captions">
+        <div class="capHead">
+          <div class="capTitle"><h2>Captions</h2><span id="liveTime" class="meta">00:00</span></div>
+          <button id="popout" class="sub"><i data-i="float"></i>Float captions</button>
+        </div>
+        <div id="stream" aria-live="polite" role="log" aria-label="Live transcript"></div>
+        <div id="liveState" role="status"><span id="level" aria-hidden="true"></span><span id="phase"></span></div>
+        <div class="compose reply">
+          <textarea rows="1" id="liveText" dir="auto" placeholder="Type a message…" maxlength="2000" aria-label="Text for live translation"></textarea>
+          <button id="translateLive" class="primary pill" aria-label="Translate typed message"><i data-i="translate"></i><span>Translate</span></button>
+        </div>
+        <div class="capTools">
+          <button class="sub" id="liveCopy"><i data-i="copy"></i>Copy</button>
+          <button class="sub" id="liveSave"><i data-i="download"></i>Export</button>
+          <button class="sub" id="liveClear"><i data-i="trash"></i>Clear</button>
+        </div>
+      </div>
+    </div>
+    <aside class="below">
+      <div><i data-i="shield"></i><p id="notice"></p></div>
+      <button id="howLive" class="sub"><i data-i="help"></i>How to use Live</button>
+    </aside>
+  </section>
+  <section id="classic" class="workspace" aria-label="Translator">
     <div class="toolbar">
       <button id="from" class="language" aria-haspopup="dialog"></button>
+      <div id="autoText"><label><input type="checkbox" id="autoToggle">Auto text</label></div>
       <button id="swap" aria-label="Swap languages" title="Swap languages"><i data-i="swap"></i></button>
       <button id="to" class="language" aria-haspopup="dialog"></button>
     </div>
@@ -89,14 +140,14 @@
     </div>
   </section>
   <div id="status" role="status" hidden></div>
-  <section class="quick">
+  <section id="quick" class="quick">
     <div class="sectionTitle">
       <h2>Quick phrases</h2>
       <button id="shuffle" class="sub"><i data-i="shuffle"></i>Shuffle</button>
     </div>
     <div id="phraseList"></div>
   </section>
-  <footer><button id="privacy"><i data-i="shield"></i><span></span></button></footer>
+  <footer id="foot"><button id="privacy"><i data-i="shield"></i><span></span></button></footer>
 </main>
 <dialog id="modal" aria-labelledby="modaltitle">
   <div class="modalHead"><h2 id="modaltitle"></h2><button id="close" class="ico" aria-label="Close"><i data-i="close"></i></button></div>

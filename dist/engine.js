@@ -72,26 +72,39 @@ async function online(text,from,to,signal,report){
   }
   return output.join(['ja','zh'].includes(to)?'':' ');
 }
-let cached;
+const models=new Map();
 export async function browserAvailable(from,to){
   try{
-    if(cached?.pair===from+to)return 'available';
+    if(models.has(from+to))return 'available';
     return await globalThis.Translator.availability({sourceLanguage:from,targetLanguage:to});
   }catch{return 'unavailable'}
 }
-async function local(text,from,to,signal,report){
-  if(cached?.pair!==from+to){
+export async function preparePair(from,to,signal,report){
+  signal.throwIfAborted();
+  const key=from+to;
+  if(!models.has(key)){
     report('Preparing browser translation…');
     const model=await globalThis.Translator.create({
       sourceLanguage:from,targetLanguage:to,signal,
       monitor(m){m.addEventListener('downloadprogress',e=>{if(!signal.aborted)report('Preparing language pack · '+Math.round(e.loaded*100)+'%')})}
     });
     if(signal.aborted){model.destroy();signal.throwIfAborted()}
-    cached?.model.destroy();
-    cached={pair:from+to,model};
+    if(models.has(key))model.destroy();
+    else {
+      if(models.size>=4){
+        const first=models.keys().next().value;
+        models.get(first).destroy?.();models.delete(first);
+      }
+      models.set(key,model);
+    }
   }
+  return models.get(key);
+}
+async function local(text,from,to,signal,report){
+  const model=await preparePair(from,to,signal,report);
+  signal.throwIfAborted();
   report('Translating on this device…');
-  const translated=await cached.model.translate(text,{signal});
+  const translated=await model.translate(text,{signal});
   if(!translated.trim())throw Error();
   return translated.trim();
 }

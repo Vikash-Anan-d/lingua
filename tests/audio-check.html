@@ -1,0 +1,43 @@
+<!doctype html><title>Lingua continuous input test</title><body>
+<h1>Live audio test</h1>
+<p>Pass two known utterances through a browser MediaStream, the live audio processor and multilingual speech recognition. No microphone or screen access.</p>
+<button>Run audio test</button><pre id="result"></pre>
+<script type="module">
+import {Capture,Inference} from './capture.js';
+const box=document.getElementById('result');
+const print=t=>box.textContent+=t+'\n';
+document.querySelector('button').onclick=async function(){
+ this.disabled=true;
+ const clock=()=>performance.now()/1000;
+ const fake=new AudioContext();
+ const queue=[];
+ const c=new Capture({clock,level(){},chunk:clip=>{queue.push(clip);print('Utterance '+queue.length+' captured')},end:print});
+ const engine=new Inference(()=>{});
+ try{
+   c.ctx=new AudioContext();
+   await Promise.all([c.ctx.resume(),fake.resume()]);
+   const sink=fake.createMediaStreamDestination();
+   c.track(sink.stream,'screen');
+   await c.connect();
+   print('Audio processor connected.');
+   const pcm=new Float32Array(await (await fetch('./sample.pcm')).arrayBuffer());
+   const buf=fake.createBuffer(1,pcm.length,16000);buf.copyToChannel(pcm,0);
+   const loaded=engine.request({kind:'load'});
+   for(let i=0;i<2;i++){
+      const sound=fake.createBufferSource();sound.buffer=buf;sound.connect(sink);
+      sound.start(fake.currentTime+i*(buf.duration+1.1));
+      if(i===1)await new Promise(r=>sound.onended=r);
+   }
+   await new Promise(r=>setTimeout(r,1400));c.stop();
+   print('Audio tracks after stop: '+sink.stream.getTracks().map(x=>x.readyState).join());
+   if(queue.length!==2)throw Error('Expected 2 utterances. Found '+queue.length);
+   await loaded;
+   for(const item of queue){
+     const r=await engine.request({samples:item.samples,language:'auto'});
+     print(r.source+' · '+r.text);
+   }
+   print('Finished');
+ }catch(e){print('Failure: '+e.message)}
+ finally{engine.stop();c.stop();fake.close();this.disabled=false}
+};
+</script>
