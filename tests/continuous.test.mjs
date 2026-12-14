@@ -38,7 +38,7 @@ test('a revised prefix does not repeat the last word of a previous caption',()=>
   assert.deepEqual(s.update('we visited the old city yesterday i want some tea',true).segments,['i want some tea']);
 });
 
-test('long speech produces translated units even with no punctuation or gaps',()=>{
+test('one uninterrupted sentence stays together past the former word cutoff',()=>{
   const s=new SentenceStream();
   const words='every morning maria walks past several small shops near central park carrying a bag full of books for students attending classes nearby'.split(' ');
   const done=[];
@@ -46,7 +46,7 @@ test('long speech produces translated units even with no punctuation or gaps',()
     const {segments}=s.update(words.slice(0,i).join(' '));
     done.push(...segments);
   }
-  assert.ok(done.length>=1);
+  assert.deepEqual(done,[]);
   done.push(...s.update(words.join(' '),true).segments);
   assert.equal(done.join(' '),words.join(' '));
 });

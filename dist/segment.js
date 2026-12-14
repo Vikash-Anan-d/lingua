@@ -28,21 +28,24 @@ export class Segmenter {
       // Streaming recognition keeps the acoustic context while stable text
       // is translated. Prefer an actual gap over chopping at a fixed interval.
       if(this.feed){
-        if(this.quiet>=17||(n>82&&this.quiet>=11)||(n>174&&this.quiet>=7)||n>=550)this.flush(now);
+        // A breath inside a clause is not an end of turn. A long decoder
+        // window is recycled separately and its unfinished tail is preserved.
+        if(this.quiet>=36)this.flush(now,'pause');
+        else if(n>=1000||(n>=600&&this.quiet>=12))this.flush(now,'window');
       }else if(this.quiet>=19||(n>=119&&this.quiet>=8)||n>=210)this.flush(now);
     }
     return rms;
   }
-  send(until,finish){
+  send(until,finish,reason){
     const samples=new Float32Array(Math.max(0,until-this.sent)*320);
     for(let i=this.sent;i<until;i++)samples.set(this.audio[i],(i-this.sent)*320);
     this.sent=until;
-    this.feed({samples,start:this.start,finish});
+    this.feed({samples,start:this.start,finish,reason});
   }
-  flush(now){
+  flush(now,reason='switch'){
     if(this.voiced>=9){
       if(this.feed){
-        this.send(this.audio.length-Math.max(0,this.quiet-6),true);
+        this.send(this.audio.length-Math.max(0,this.quiet-6),true,reason);
         this.reset();return;
       }
       const output=new Float32Array(this.audio.length*320);

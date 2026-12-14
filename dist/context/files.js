@@ -1,0 +1,1 @@
+export default {"weights":[["weights-70d8a4f13060099f.bin",8388608],["weights-a7276cba8b23ac35.bin",8388608],["weights-3bcf2028da571a9a.bin",8388608],["weights-00d13a28030877e4.bin",4061714]],"vocab":[["vocab-55041a07b3735035.bin",245741]],"runtime":[["runtime-f183e1f46e1d6443.bin",2923198]]};

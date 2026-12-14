@@ -1,6 +1,7 @@
 import {languages as L} from './phrases.js';
 import {detectText,direction,stamp,formatTranscript,clues} from './detect.js';
-import {interpret,phrasebook,browserAvailable} from './engine.js';
+import {interpret} from './engine.js';
+import {ContextReader} from './context.js';
 import {Dictation} from './dictation.js';
 import {PairEngine} from './pair.js';
 import {icon} from './icons.js';
@@ -43,7 +44,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
   const englishLocale=$('englishLocale');
   englishLocale.value=prefs.englishLocale==='en-US'?'en-US':'en-IN';
   englishLocale.onchange=()=>{prefs.englishLocale=englishLocale.value;save()};
-  let speaker=englishLink?'en':'auto',draftKey,draftJob,draftTimer;
+  let speaker=englishLink?'en':'auto',draftKey;
   const normalize=s=>s.toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}\p{M}]/gu,'');
   function loopback(text,lang){
     const echo=session?.echo;
@@ -51,9 +52,9 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
   }
   function clearDraft(key){
     if(key!=null&&key!==draftKey)return;
-    draftKey=null;clearTimeout(draftTimer);draftJob?.abort();draftJob=null;
+    draftKey=null;
     $('draft').hidden=true;
-    $('draftWords').textContent=$('draftTranslation').textContent='';
+    $('draftWords').textContent='';
     paintFloat();
   }
   function draft(key,text,code,source){
@@ -61,27 +62,17 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     if(draftKey!=null&&draftKey>key)return;
     if(draftKey===key&&$('draftWords').textContent===text)return;
     clearDraft();draftKey=key;
-    const output=code===prefs.home&&source!=='screen'&&(bilingual()||both.checked||shared)?partner:prefs.home;
     $('draft').hidden=false;
     $('draftLabel').textContent=L[code].name+' · Listening…';
     $('draftWords').textContent=text;
-    if(code!==output){
-      const known=phrasebook(text,code,output);
-      if(known)$('draftTranslation').textContent=known;
-      else{
-        // Only local translation for drafts. Never send provisional words to MyMemory.
-        const job=draftJob=new AbortController();
-        draftTimer=setTimeout(async()=>{
-          try{
-            if(await browserAvailable(code,output)!=='available'||job.signal.aborted)return;
-            const {answer}=await interpret({text,from:code,to:output,allowOnline:false,device:true,signal:job.signal,report:()=>{}});
-            if(!job.signal.aborted){$('draftTranslation').textContent=answer;paintFloat()}
-          }catch{}
-        },160);
-      }
-    }
+    $('commitLine').hidden=!session?.context;
     paintFloat();
   }
+  $('commitLine').onclick=()=>{
+    if(!session||session.paused||draftKey==null)return;
+    if(session.native)session.capture.commit?.();
+    else session.pair?.commit(draftKey);
+  };
   const cap=$('liveState');
   let shared=false,session=null,partner,origin,rows=[],floating=null,clockId,wake,levelAt=0,talkToken=0;
   let textJobs=new Set(),serial=Promise.resolve();
@@ -125,11 +116,11 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     $('directionHint').hidden=false;
     $('directionHint').textContent=two?'Replies in '+L[prefs.home].name+' go to '+L[partner].name+' until a different language is detected.':shared?'You can type a reply below. Audio plays on your device only.':'Captions appear in '+L[prefs.home].name+'.';
     if(streaming()&&!shared){
-      $('sourceHint').textContent='Keep speaking. Each completed sentence appears while the next one comes in.';
+      $('sourceHint').textContent='Keep speaking. Lingua listens for a complete thought before translating it.';
       $('directionHint').textContent=selected()==='auto'?'English to Hindi and Hindi to English':L[selected()].name+' to '+L[selected()===prefs.home&&bilingual()?other():prefs.home].name;
     }
-    $('notice').textContent='Get permission before interpreting others. Speech runs on-device after the initial download '+(streaming()?(selected()==='auto'||shared&&addMic.checked?'(about 86 MB). ':'(about 45 MB). '):'(about 70 MB). ')+(prefs.allowOnline?'Online translations send text to MyMemory. ':'Online text translation is off. ')+'Live transcripts stay in this tab. Keep it open and your device awake.';
-    if(fast())$('notice').textContent='Get permission before interpreting others. Your browser may send speech to its provider. '+(prefs.allowOnline?'Online translation sends finalized text to MyMemory. ':'Online text translation is off. ')+'Turn off Fast mic to use local recognition.';
+    $('notice').textContent='Get permission before interpreting others. Speech runs on-device after the initial download '+(streaming()?(selected()==='auto'||shared&&addMic.checked?'(about 118 MB). ':selected()==='hi'?'(about 45 MB). ':'(about 77 MB). '):'(about 70 MB). ')+(prefs.allowOnline?'Online translations send text to MyMemory. ':'Online text translation is off. ')+'Live transcripts stay in this tab. Keep it open and your device awake.';
+    if(fast())$('notice').textContent='Get permission before interpreting others. Your browser may send speech to its provider. English sentence detection runs locally after a 32 MB download. '+(prefs.allowOnline?'Online translation sends finalized text to MyMemory. ':'Online text translation is off. ')+'Turn off Fast mic to use local recognition.';
     if(!session)$('startLive').innerHTML=icon(shared?'monitor':'wave')+(shared?'Share audio':'Start listening');
     if(!rows.length)empty();
   }
@@ -173,7 +164,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     const recent=rows.findLast(item=>item.answer);
     if(!$('draft').hidden){
       d.getElementById('original').textContent=$('draftWords').textContent;
-      d.getElementById('caption').textContent=$('draftTranslation').textContent||recent?.answer||'Listening…';
+      d.getElementById('caption').textContent=recent?.answer||'Listening…';
     }else if(r?.pending&&recent)d.getElementById('caption').textContent=recent.answer;
     d.getElementById('state').textContent=$('phase').textContent;
     d.getElementById('end').hidden=!session;
@@ -378,8 +369,18 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
           s.example.resume().catch(()=>{});
         }catch{}
       }
+      if(!demo&&streaming()){
+        s.context=new ContextReader(state=>{
+          if(s!==session)return;
+          const el=$('contextStatus');
+          el.hidden=selected()==='hi'&&!shared;
+          el.textContent=state==='ready'?'English sentence detection is on':state==='loading'?
+            'Loading English sentence detection…':'Using pauses for English captions. Sentence detection could not load.';
+        });
+      }
         if(streaming()&&(demo||!fast())){
           s.pair=new PairEngine({
+            context:s.context,
             englishModel:englishLocale.value==='en-IN'?'in':'en',
             line:demo?null:(item,best)=>{
               if(s!==session||s.paused)return;
@@ -412,8 +413,8 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
         if(fast()){
           s.native=true;
           s.capture=new Dictation({
-            Recognition:Native,clock:elapsed,code:selected(),englishLocale:englishLocale.value,
-            ready:()=>{if(s===session){s.ready=true;view();listening(s);keepAwake()}},
+            Recognition:Native,clock:elapsed,code:selected(),englishLocale:englishLocale.value,context:s.context,
+            ready:()=>{if(s===session){if(selected()!=='hi')s.context.start();s.ready=true;view();listening(s);keepAwake()}},
             draft:(key,text,code)=>{
               if(s!==session)return;
               if(text)draft(key,text,code,'mic');else clearDraft();
@@ -438,6 +439,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
         if(s!==session)return;
         // Capture the first utterance while the speech worker warms up.
       }
+      if(s.context&&(selected()!=='hi'||(shared&&addMic.checked)))s.context.start();
       s.preparing=true;notice('Preparing the speech model…');
       if(s.pair)await s.pair.load(demo?'en':shared&&addMic.checked?'auto':selected());
       else{
@@ -481,11 +483,11 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     }
   }
   function stop(reason='Stopped · You can start another session.',alert=false,finishPlayback=false){
-    const s=session;session=null;clearDraft();
+    const s=session;session=null;clearDraft();$('contextStatus').hidden=true;
     if(s)$('liveTime').textContent=stamp(elapsed());
     if(!finishPlayback){++talkToken;stopAudio()}
     if(s){
-      s.finishExample?.();s.example?.close().catch(()=>{});s.sample?.abort();s.engine?.stop();s.pair?.stop();s.capture?.stop();s.queue.length=0;
+      s.finishExample?.();s.example?.close().catch(()=>{});s.sample?.abort();s.engine?.stop();s.context?.close();s.pair?.stop();s.capture?.stop();s.queue.length=0;
       clearInterval(clockId);release();
       if(!finishPlayback)for(const job of textJobs)job.abort();
     }
@@ -516,7 +518,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     openModal('How to use Live');
     const g=node('div','guide muted');
     const tips=[
-      ['Continuous captions','For English, choose English in the speaker bar and select the accent. The app watches for punctuation, stable words, short gaps and changes of sentence. During long uninterrupted speech it translates shorter sections. Early words may change. The microphone stays open during playback, so use headphones.'],
+      ['Continuous captions','For English, choose English in the speaker bar and select the accent. The app watches for punctuation, stable words, short gaps and changes of sentence. Lingua waits for a complete thought. Tap Translate now to send the visible words and keep listening. Early words may change. The microphone stays open during playback, so use headphones.'],
       ['English and Hindi','Select English + Hindi and Auto for automatic switching. Choose English or हिन्दी to focus on one speaker. Only committed lines use online translation.'],
       ['Fast mic','If your browser offers this switch, you can use dictation instead of downloading models. Select the speaking language and change it when the other person replies. Your browser may process audio online.'],
       ['Face to face','Select Microphone, Auto-detect and your language. Start listening and wait for the model to load. Have the other person speak first. Pause briefly between turns. With both ways on, your reply goes to the last other language detected.'],
@@ -537,6 +539,8 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
         clearDraft();
       }
       speaker=code;
+      if(session?.context&&code!=='hi')session.context.start();
+      $('contextStatus').hidden=code==='hi'||!session?.context;
       if(session?.pair&&session.ready)listening(session);
       if(session?.native){session.capture.change(code);notice('Switching to '+L[code].name+'…')}
       refresh();

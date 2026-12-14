@@ -6,11 +6,15 @@ import {chooseLanguage,normalizeSpeech} from '../dist/routing.js';
 import {Segmenter} from '../dist/segment.js';
 import {readFileSync} from 'node:fs';
 
-test('reduced pause and live batches also work for quiet speakers',()=>{
+test('quiet voices keep streaming across a 400 ms hesitation and finish after a full pause',()=>{
   const chunks=[],frames=[];
   const s=new Segmenter(c=>chunks.push(c),f=>frames.push(f));
   for(let n=0;n<70;n++)s.push(new Float32Array(320).fill(n<50?.002:0),n*.02);
-  assert.ok(frames.length>=5);assert.equal(frames.filter(f=>f.finish).length,1);
+  assert.ok(frames.length>=5);
+  assert.equal(frames.some(f=>f.finish),false);
+  for(let n=70;n<125;n++)s.push(new Float32Array(320).fill(n<88?.002:0),n*.02);
+  assert.equal(frames.filter(f=>f.finish).length,1);
+  assert.equal(frames.at(-1).reason,'pause');
   assert.ok(frames[0].samples.length<=320*12);
   assert.equal(frames.at(-1).finish,true);
   assert.equal(chunks.length,0);

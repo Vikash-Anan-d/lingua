@@ -1,0 +1,11 @@
+English punctuation and sentence boundary detection
+1-800-BAD-CODE/punctuation_fullstop_truecase_english, Apache License 2.0
+https://huggingface.co/1-800-BAD-CODE/punctuation_fullstop_truecase_english
+Changes by Lingua: dropped the unused embedding rows and capitalization output,
+exposed boundary scores, quantized the model to 8 bits, converted the English
+SentencePiece vocabulary to JSON and split the compressed files for delivery.
+The Apache license is in ../voice/Apache-2.0.txt.
+
+ONNX Runtime Web 1.22.0 by Microsoft, MIT license in ORT-LICENSE.txt.
+https://github.com/microsoft/onnxruntime/tree/v1.22.0
+The WebAssembly file was compressed and packaged for local loading.

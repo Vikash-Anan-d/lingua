@@ -1,9 +1,9 @@
-import {SentenceStream} from './sentences.js';
+import {SentenceStream,incomplete} from './sentences.js';
 // Browser dictation is opt-in. Audio may be processed by the browser provider.
 export class Dictation {
-  constructor({Recognition,code,englishLocale='en-IN',clock,draft,final,ready,fail}){
-    Object.assign(this,{Recognition,code,englishLocale,clock,draft,final,ready,fail});
-    this.retries=0;this.index=0;this.stopped=false;
+  constructor({Recognition,code,englishLocale='en-IN',clock,draft,final,ready,fail,context}){
+    Object.assign(this,{Recognition,code,englishLocale,clock,draft,final,ready,fail,context});
+    this.epoch=0;this.retries=0;this.index=0;this.stopped=false;
   }
   start(){
     if(this.stopped||this.paused||this.rec)return;
@@ -11,16 +11,26 @@ export class Dictation {
     rec.interimResults=true;rec.continuous=true;rec.maxAlternatives=1;
     rec.lang=source==='hi'?'hi-IN':this.englishLocale;
     let finalIndex=0,at,connected=false,partial='';
-    const units=new SentenceStream();
+    const units=new SentenceStream(),epoch=this.epoch;
+    const emit=(segment,now)=>{
+      this.final(segment,source,at??Math.max(0,now-1.5),now);
+      this.index++;at=now;
+    };
+    this.commit=()=>{
+      const segment=units.commit();
+      if(segment){emit(segment,this.clock());this.draft(this.index,'',source)}
+    };
     const update=(words,final)=>{
       const now=this.clock();
-      const {segments,tail}=final?units.accept(words):units.update(words);
-      for(const segment of segments){
-        this.final(segment,source,at??Math.max(0,now-1.5),now);
-        this.index++;at=now;
-      }
-      if(final)at=undefined;
-      this.draft(this.index,tail,source);
+      const run=marks=>{
+        if(this.epoch!==epoch||this.stopped)return;
+        const {segments,tail}=units.update(words,final,marks);
+        for(const segment of segments)emit(segment,now);
+        if(final)at=undefined;
+        this.draft(this.index,tail,source);
+      };
+      if(this.context)this.context.submit(()=>source==='en'?words:'',final?null:rec,run);
+      else run(null);
     };
     rec.onstart=()=>{if(this.rec===rec){connected=true;this.ready(source)}};
     rec.onspeechstart=()=>{at??=this.clock()};
@@ -31,14 +41,26 @@ export class Dictation {
       // A browser may revise and then finalize more than one result at once.
       // Keep a single cumulative hypothesis while interim result slots settle.
       if(list.length<finalIndex)return;
-      while(finalIndex<list.length&&list[finalIndex].isFinal){
-        update(list[finalIndex][0].transcript.trim(),true);
-        finalIndex++;
-      }
       const words=[];
-      for(let i=finalIndex;i<list.length;i++)words.push(list[i][0].transcript.trim());
+      let settled=true;
+      for(let i=finalIndex;i<list.length;i++){
+        words.push(list[i][0].transcript.trim());
+        if(!list[i].isFinal)settled=false;
+      }
+      clearTimeout(this.settle);
       partial=words.join(' ').trim();
-      if(partial)update(partial,false);
+      if(!partial)return;
+      // A final dictation slot is a recognition boundary. The sentence may
+      // continue into another slot, particularly after a hesitation.
+      const count=list.length;
+      const accept=()=>{
+        finalIndex=count;update(partial,true);partial='';
+      };
+      if(settled&&(!this.context||source!=='en'||/[?.!]$/.test(partial)))accept();
+      else{
+        update(partial,false);
+        if(settled)this.settle=setTimeout(accept,incomplete(partial)?1350:480);
+      }
     };
     rec.onerror=event=>{
       if(this.rec!==rec||event.error==='no-speech')return;
@@ -52,6 +74,7 @@ export class Dictation {
     };
     rec.onend=()=>{
       if(this.rec!==rec)return;
+      clearTimeout(this.settle);
       if(partial)update(partial,true);
       this.rec=null;this.draft(this.index,'',source);
       if(!connected||++this.retries>5){this.fail('Dictation ended. Start again or turn off Fast mic.');return}
@@ -64,6 +87,7 @@ export class Dictation {
     if(!this.stopped&&!this.paused)this.timer=setTimeout(()=>this.start(),180);
   }
   interrupt(){
+    this.epoch++;this.commit=null;clearTimeout(this.settle);
     clearTimeout(this.timer);
     const rec=this.rec;
     this.rec=null;

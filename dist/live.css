@@ -128,7 +128,10 @@
 #lockHelp{margin:6px 0 0}
 #draft{border-left:3px solid var(--green);padding:7px 12px;background:#ffffffbf;border-radius:4px 12px 12px 4px;margin:2px 0 9px;overflow-wrap:anywhere;max-height:10rem;overflow:auto}
 #draft p{margin:2px 0;line-height:1.4}
-#draftTranslation{font-weight:570;color:#08614b;font-size:1.1rem}
+.draftHead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+#commitLine{padding:4px 9px;min-height:32px;border:1px solid #b2d6ca;border-radius:9px;font-size:.88rem;color:#075a49;font-weight:550}
+#commitLine:hover{background:#d9eee5}
+#contextStatus{font-size:.88rem;line-height:1.35;margin:0 0 6px;color:#33705f}
 #speakerLock [aria-pressed=true]{background:#08614b;color:white}
 #speakerLock button:disabled{opacity:.6}
 

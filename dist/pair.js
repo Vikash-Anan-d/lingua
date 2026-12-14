@@ -1,4 +1,4 @@
-import {SentenceStream} from './sentences.js';
+import {SentenceStream,incomplete} from './sentences.js';
 import {phraseNumber} from './phrases.js';
 const codes=['en','hi'];
 const vocab={
@@ -21,8 +21,9 @@ export function choose(results){
   return Object.values(results).filter(x=>x.text).sort((a,b)=>rank(b.code,b.text,b.words)-rank(a.code,a.text,a.words))[0];
 }
 export class PairEngine{
-  constructor({notice,draft,complete,fail,englishModel="en",line}){
-    Object.assign(this,{notice,draft,complete,fail,englishModel,line});
+  constructor({notice,draft,complete,fail,englishModel="en",line,context}){
+    Object.assign(this,{notice,draft,complete,fail,englishModel,line,context});
+    this.rest=new Map();
     this.loading={};this.available=new Set();this.awaiting={};
     this.workers={};this.open=new Map();this.pending=new Map();
     this.serial=0;this.stopped=false;this.backlog=[];this.progress={};
@@ -54,45 +55,95 @@ export class PairEngine{
           this.notice('Loading '+names+' · '+mb+' MB');
           return;
         }
-        const item=this.pending.get(m.key);
-        if(!item)return;
-        if(item.done||item.locked&&item.locked!==code)return;
-        const final=m.kind==='final';
-        item.results[code]={code,text:m.text,words:m.words||[],final};
-        // An exact multi-word match or a strong complete clause does not need
-        // to wait for the slower, less likely decoder.
-        const confident=final&&m.text&&((m.words?.length>=2&&phraseNumber(m.text,code)>=0)
-          ||(m.words?.length>=4&&rank(code,m.text,m.words)>1.39));
-        if(final&&(item.locked||confident||item.codes.every(lang=>item.results[lang]?.final))){
-          item.done=true;
-          this.drain();
-        }else if(!item.done){
-          const best=choose(item.results);
-          if(best){
-            const isFirst=this.pending.keys().next().value===item.key;
-            if(!this.line||!isFirst||best.final){
-              if(!item.locked)this.draft(item,best);
-              return;
-            }
-            // Another decoder's update cannot confirm this language's words.
-            if(best.code!==code&&item.draftLang===best.code)return;
-            if(item.draftLang!==best.code){
-              item.draftLang=best.code;item.slicer=new SentenceStream();
-            }
-            const {segments,tail}=item.slicer.update(best.text);
-            if(segments.length){
-              item.locked=best.code;
-              const now=Math.min(item.end,item.start+(m.seconds??(item.end-item.start)));
-              this.emitLines(item,best.code,segments,now);
-              // Keep the chosen language for the rest of this same utterance.
-              // The other worker still receives the final release message.
-            }
-            this.draft(item,{...best,text:tail});
-          }
-        }
+        const current=this.pending.get(m.key);
+        if(!current||current.done)return;
+        const run=marks=>this.result(code,m,marks);
+        if(!this.context){run(null);return}
+        this.context.submit(()=>code==='en'?this.join(current,code,m.text):'',
+          m.kind==='draft'?code+'-'+m.key:null,run);
       };
       w.postMessage({code:code==="en"?this.englishModel:code});
     });
+  }
+  join(item,code,text){
+    const prior=item.prior||this.rest.get(item.source);
+    return prior?.code===code?[prior.text,text].filter(Boolean).join(' '):text;
+  }
+  attach(item,code){
+    const prior=this.rest.get(item.source);
+    if(!prior)return;
+    clearTimeout(prior.timer);this.rest.delete(item.source);
+    if(prior.code===code){
+      item.prior=prior;
+      item.cursor=prior.start;
+    }else this.line(prior,{code:prior.code,text:prior.text});
+  }
+  hold(item,code,text){
+    const row={text,code,source:item.source,key:item.key,start:item.cursor??item.start,end:item.end};
+    this.rest.set(item.source,row);
+    this.draft(item,{code,text});
+    // An incomplete clause can bridge separate decoder windows. A true
+    // silence eventually releases it even if the speaker never resumes.
+    row.timer=setTimeout(()=>{
+      if(this.stopped||this.rest.get(item.source)!==row)return;
+      if([...this.pending.values()].some(v=>v.source===item.source))return;
+      this.rest.delete(item.source);this.line(row,{code,text});this.draft(row,{code,text:''});
+    },1450);
+  }
+  commit(key){
+    const item=this.pending.get(key);
+    if(item?.slicer){
+      const text=item.slicer.commit();
+      if(!text)return;
+      const code=item.locked=item.draftLang;
+      this.attach(item,code);this.emitLines(item,code,[text],item.end);
+      this.draft(item,{code,text:''});
+      return;
+    }
+    for(const row of this.rest.values())if(row.key===key){
+      clearTimeout(row.timer);this.rest.delete(row.source);
+      this.line(row,{code:row.code,text:row.text});this.draft(row,{code:row.code,text:''});
+    }
+  }
+  result(code,m,marks){
+    const item=this.pending.get(m.key);
+    if(!item)return;
+    if(item.done||item.locked&&item.locked!==code)return;
+    const final=m.kind==='final';
+    const text=this.join(item,code,m.text);
+    item.results[code]={code,text,words:m.words||[],final,marks};
+    // An exact multi-word match or a strong complete clause does not need
+    // to wait for the slower, less likely decoder.
+    const confident=final&&m.text&&((m.words?.length>=2&&phraseNumber(m.text,code)>=0)
+      ||(m.words?.length>=4&&rank(code,m.text,m.words)>1.39));
+    if(final&&(item.locked||confident||item.codes.every(lang=>item.results[lang]?.final))){
+      item.done=true;
+      this.drain();
+    }else if(!item.done){
+      const best=choose(item.results);
+      if(best){
+        const isFirst=this.pending.keys().next().value===item.key;
+        if(!this.line||!isFirst||best.final){
+          if(!item.locked)this.draft(item,best);
+          return;
+        }
+        // Another decoder's update cannot confirm this language's words.
+        if(best.code!==code&&item.draftLang===best.code)return;
+        if(item.draftLang!==best.code){
+          item.draftLang=best.code;item.slicer=new SentenceStream();
+        }
+        const {segments,tail}=item.slicer.update(best.text,false,best.marks);
+        if(segments.length){
+          this.attach(item,best.code);
+          item.locked=best.code;
+          const now=Math.min(item.end,item.start+(m.seconds??(item.end-item.start)));
+          this.emitLines(item,best.code,segments,now);
+          // Keep the chosen language for the rest of this same utterance.
+          // The other worker still receives the final release message.
+        }
+        this.draft(item,{...best,text:tail});
+      }
+    }
   }
   async load(lock='auto'){
     const jobs=(codes.includes(lock)?[lock]:codes).map(code=>this.prepare(code));
@@ -128,10 +179,14 @@ export class PairEngine{
       const best=item.locked?item.results[item.locked]:choose(Object.values(item.results).filter(v=>v.final));
       if(best&&this.line){
         const decoder=item.draftLang===best.code?item.slicer:new SentenceStream();
-        const {segments}=decoder.update(best.text,true);
-        this.emitLines(item,best.code,segments,item.end);
-      }
-      this.complete(item,best);
+        this.attach(item,best.code);
+        const hold=item.reason==='window'||item.reason==='pause'&&best.code==='en'&&incomplete(best.text);
+        const {segments,tail}=decoder.update(best.text,true,best.marks,hold);
+        const end=tail&&best.text?item.end-(item.end-item.start)*tail.length/best.text.length:item.end;
+        this.emitLines(item,best.code,segments,end);
+        this.complete(item,best);
+        if(tail)this.hold(item,best.code,tail);
+      }else this.complete(item,best);
     }
   }
   feed(frame,lock='auto'){
@@ -153,10 +208,14 @@ export class PairEngine{
       this.pending.set(item.key,item);this.open.set(source,item);
     }
     item.end+=samples.length/16000;
+    if(finish)item.reason=frame.reason;
     for(const lang of item.codes)this.send(lang,{key:item.key,samples,finish});
     if(finish)this.open.delete(source);
   }
   cancel(source){
+    for(const [id,row] of this.rest)if(!source||id===source){
+      clearTimeout(row.timer);this.rest.delete(id);
+    }
     this.backlog=this.backlog.filter(([frame])=>source&&frame.source!==source);
     for(const [key,item] of this.pending){
       if(source&&item.source!==source)continue;
@@ -169,6 +228,8 @@ export class PairEngine{
     this.drain();
   }
   stop(){
+    for(const row of this.rest.values())clearTimeout(row.timer);
+    this.rest.clear();
     this.stopped=true;this.backlog=[];this.awaiting={};this.open.clear();this.pending.clear();
     for(const w of Object.values(this.workers))w.terminate();
   }

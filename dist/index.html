@@ -82,7 +82,14 @@
           <button id="popout" class="sub"><i data-i="float"></i>Float captions</button>
         </div>
         <div id="stream" aria-live="polite" role="log" aria-label="Live transcript"></div>
-        <div id="draft" hidden><span id="draftLabel" class="meta"></span><p dir="auto" id="draftWords"></p><p dir="auto" id="draftTranslation"></p></div>
+        <div id="draft" hidden>
+          <div class="draftHead">
+            <span id="draftLabel" class="meta"></span>
+            <button type="button" id="commitLine" class="sub" hidden>Translate now</button>
+          </div>
+          <p dir="auto" id="draftWords"></p>
+        </div>
+        <p id="contextStatus" class="meta" hidden></p>
         <div id="liveState" role="status"><span id="level" aria-hidden="true"></span><span id="phase"></span></div>
         <div class="compose reply">
           <textarea rows="1" id="liveText" dir="auto" placeholder="Type a message…" maxlength="2000" aria-label="Text for live translation"></textarea>
