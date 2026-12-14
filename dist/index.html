@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f8f9f6">
+<meta name="referrer" content="no-referrer">
+<title>Lingua — Voice &amp; text translator</title>
+<link rel="icon" href="./mark.svg">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="./inter.woff2">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header>
+  <div class="frame bar">
+    <div class="logo"><img src="./mark.svg" alt="" width="40" height="40">Lingua</div>
+    <nav aria-label="Your translations">
+      <button id="history" aria-label="History"><i data-i="history"></i><span>History</span></button>
+      <button id="saved" aria-label="Saved translations"><i data-i="bookmark"></i><span>Saved</span></button>
+      <span class="vline"></span>
+      <button id="settings" aria-label="Settings" title="Settings"><i data-i="settings"></i></button>
+    </nav>
+  </div>
+</header>
+<main class="frame">
+  <div class="hero">
+    <img class="world" src="./journey.svg" alt="">
+    <div class="intro">
+      <h1>Translator</h1>
+      <div class="modes" role="group" aria-label="Mode">
+        <button id="single" aria-pressed="true"><i data-i="translate"></i>Text &amp; voice</button>
+        <button id="dual" aria-pressed="false"><i data-i="chat"></i>Conversation</button>
+      </div>
+    </div>
+  </div>
+  <section class="workspace" aria-label="Translator">
+    <div class="toolbar">
+      <button id="from" class="language" aria-haspopup="dialog"></button>
+      <button id="swap" aria-label="Swap languages" title="Swap languages"><i data-i="swap"></i></button>
+      <button id="to" class="language" aria-haspopup="dialog"></button>
+    </div>
+    <div class="columns" id="standard">
+      <div class="pane source">
+        <div class="textrow">
+          <textarea id="input" dir="auto" placeholder="Type or speak here…" maxlength="2000" rows="3" aria-label="Text to translate"></textarea>
+          <button class="ico clear" id="clear" aria-label="Clear text" title="Clear text" hidden><i data-i="close"></i></button>
+        </div>
+        <div class="actions">
+          <button class="pill speak" id="speak"><i data-i="mic"></i><span>Speak</span></button>
+          <button class="ico" id="hear" aria-label="Listen to original" title="Listen to original"><i data-i="sound"></i></button>
+          <span class="grow"></span>
+          <span id="counter">0 / 2,000</span>
+          <button class="pill primary" id="translate" title="Translate (Ctrl or ⌘ + Enter)">Translate</button>
+        </div>
+      </div>
+      <div class="pane result">
+        <div class="textrow">
+          <div id="outgroup" aria-live="polite">
+            <div id="output" dir="auto"></div>
+            <div id="reading"></div>
+          </div>
+          <button class="ico" id="expand" aria-label="Enlarge translation" title="Enlarge translation"><i data-i="expand"></i></button>
+        </div>
+        <div class="actions">
+          <button class="pill listen" id="listen"><i data-i="sound"></i>Listen</button>
+          <span class="grow"></span>
+          <button class="ico" id="save" title="Save translation" aria-label="Save translation"><i data-i="bookmark"></i></button>
+          <button class="ico" id="copy" title="Copy translation" aria-label="Copy translation"><i data-i="copy"></i></button>
+        </div>
+      </div>
+    </div>
+    <div id="discussion" hidden>
+      <div id="chatlog" aria-live="polite" aria-label="Conversation transcript"></div>
+      <div class="chatcontrols">
+        <div class="chatmics">
+          <button id="mic0" class="pill primary"></button>
+          <button id="mic1" class="pill primary"></button>
+        </div>
+        <div class="compose">
+          <button id="writer" title="Change typing language"></button>
+          <textarea rows="1" id="message" dir="auto" maxlength="2000" aria-label="Type a conversation message"></textarea>
+          <button class="pill primary" id="send" aria-label="Translate message"><i data-i="translate"></i><span>Translate</span></button>
+        </div>
+        <div class="chattools">
+          <button id="copychat" class="sub"><i data-i="copy"></i>Copy transcript</button>
+          <button id="clearchat" class="sub"><i data-i="trash"></i>Clear chat</button>
+        </div>
+      </div>
+    </div>
+  </section>
+  <div id="status" role="status" hidden></div>
+  <section class="quick">
+    <div class="sectionTitle">
+      <h2>Quick phrases</h2>
+      <button id="shuffle" class="sub"><i data-i="shuffle"></i>Shuffle</button>
+    </div>
+    <div id="phraseList"></div>
+  </section>
+  <footer><button id="privacy"><i data-i="shield"></i><span></span></button></footer>
+</main>
+<dialog id="modal" aria-labelledby="modaltitle">
+  <div class="modalHead"><h2 id="modaltitle"></h2><button id="close" class="ico" aria-label="Close"><i data-i="close"></i></button></div>
+  <div id="contents"></div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<noscript>This translator needs JavaScript. Enable JavaScript and reload.</noscript>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
