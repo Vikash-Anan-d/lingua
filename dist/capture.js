@@ -26,8 +26,8 @@ export class Inference {
   }
 }
 export class Capture {
-  constructor({clock,chunk,level,end,feed}){
-    Object.assign(this,{clock,chunk,level,end,feed});
+  constructor({clock,chunk,level,end,feed,enhanced}){
+    Object.assign(this,{clock,chunk,level,end,feed,enhanced});
     this.nodes=[];this.streams=[];this.stopped=false;this.paused=false;
   }
   track(stream,source){
@@ -66,7 +66,7 @@ export class Capture {
       // Only the audio stream enters Web Audio. The video track is never read or displayed.
       const src=this.ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
       const node=new AudioWorkletNode(this.ctx,'lingua-mono',{channelCount:1,channelCountMode:'explicit'});
-      const segment=new Segmenter(t=>this.chunk({...t,source}),this.feed?(t=>this.feed({...t,source})):null);
+      const segment=new Segmenter(t=>this.chunk({...t,source}),this.feed?(t=>this.feed({...t,source})):null,()=>this.enhanced?.(source));
       node.port.onmessage=({data})=>{
         if(this.stopped||this.paused)return;
         this.level(segment.push(data,this.clock()));
@@ -85,6 +85,7 @@ export class Capture {
     if(!value)this.ctx?.resume().catch(()=>{});
   }
   stop(){
+    if(this.stopped)return;
     this.stopped=true;
     for(const {stream} of this.streams)for(const t of stream.getTracks())t.stop();
     for(const {src,node,silent} of this.nodes){src.disconnect();node.port.onmessage=null;node.disconnect();silent.disconnect()}

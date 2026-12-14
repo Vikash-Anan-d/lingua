@@ -41,6 +41,10 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
   const streaming=()=>bilingual()||englishOnly();
   const selected=()=>englishOnly()?'en':speaker;
   const fast=()=>!!Native&&streaming()&&!shared&&$('fastMic').checked;
+  const quality=$('quality');
+  quality.checked=englishLink||prefs.quality!==false;
+  const enhanced=()=>streaming()&&!fast()&&quality.checked&&selected()==='en';
+  quality.onchange=()=>{prefs.quality=quality.checked;save();refresh()};
   const englishLocale=$('englishLocale');
   englishLocale.value=prefs.englishLocale==='en-US'?'en-US':'en-IN';
   englishLocale.onchange=()=>{prefs.englishLocale=englishLocale.value;save()};
@@ -98,7 +102,9 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     else if(shared&&spoken.value!=='auto'&&spoken.value!==prefs.home)partner=spoken.value;
     $('speakerLock').hidden=!streaming();
     $('speakerButtons').hidden=!bilingual();
-    $('englishOptions').hidden=!streaming();
+    $('qualityLabel').hidden=!streaming()||fast()||selected()!=='en';
+    quality.disabled=!!session;
+    $('englishOptions').hidden=!streaming()||enhanced();
     $('lockHelp').hidden=!bilingual();
     $('headphoneHint').hidden=!aloud.checked;
     $('fastLabel').hidden=!Native||shared;
@@ -121,6 +127,10 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     }
     $('notice').textContent='Get permission before interpreting others. Speech runs on-device after the initial download '+(streaming()?(selected()==='auto'||shared&&addMic.checked?'(about 118 MB). ':selected()==='hi'?'(about 45 MB). ':'(about 77 MB). '):'(about 70 MB). ')+(prefs.allowOnline?'Online translations send text to MyMemory. ':'Online text translation is off. ')+'Live transcripts stay in this tab. Keep it open and your device awake.';
     if(fast())$('notice').textContent='Get permission before interpreting others. Your browser may send speech to its provider. English sentence detection runs locally after a 32 MB download. '+(prefs.allowOnline?'Online translation sends finalized text to MyMemory. ':'Online text translation is off. ')+'Turn off Fast mic to use local recognition.';
+    if(enhanced()){
+      $('sourceHint').textContent='Keep speaking while '+L[prefs.home].name+' captions appear.';
+      $('notice').textContent='Get permission before interpreting others. Enhanced English runs on your device after a 50 MB download. '+(prefs.allowOnline?'Only committed text goes to MyMemory. ':'Online text translation is off. ')+'Keep this tab open and your device awake.';
+    }
     if(!session)$('startLive').innerHTML=icon(shared?'monitor':'wave')+(shared?'Share audio':'Start listening');
     if(!rows.length)empty();
   }
@@ -212,7 +222,12 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
       const play=button('Listen in '+target,'sound',()=>speak(r,play));
       r.play=play;meta.append(play,button('Copy translation','copy',()=>copy(r.answer)));
     }
-    if(!r.pending)meta.append(button('Edit',null,()=>edit(r),'edit'));
+    if(!r.pending){
+      const label=r.uncertain?'Check wording':'Edit';
+      const change=button(label,null,()=>edit(r),r.uncertain?'edit uncertain':'edit');
+      if(r.uncertain)change.title='Speech was unclear. Check the words and translate again.';
+      meta.append(change);
+    }
     const original=node('p','',r.text);original.dir='auto';original.lang=r.from||'';
     row.replaceChildren(meta,original);
     if(r.answer&&r.from!==r.to){
@@ -233,7 +248,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     field.style.cssText='width:100%;padding:12px;border-radius:12px;border:1px solid #cadace';
     const submit=button('Update translation',null,()=>{
       if(!field.value.trim())return field.focus();
-      dialog.close();r.from=from.value;r.to=to.value;r.text=field.value.trim();
+      dialog.close();r.uncertain=false;r.from=from.value;r.to=to.value;r.text=field.value.trim();
       if(r.from!==prefs.home)partner=r.from;
       refresh();translateRow(r,false);
     },'primary pill');
@@ -241,6 +256,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
   }
   async function translateRow(r,play){
     r.answer='';r.error='';r.pending=true;
+    const active=session;
     const job=new AbortController();textJobs.add(job);
     render(r);
     try{
@@ -254,13 +270,13 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     }catch(e){r.error=job.signal.aborted?'Translation stopped. Tap Edit to retry.':e.message}
     finally{r.pending=false;textJobs.delete(job);render(r)}
     if(session&&session.ready&&!session.demo&&!session.paused&&!session.processing)listening(session);
-    if(play&&r.answer&&aloud.checked&&r.from!==r.to&&!session?.paused&&!studio.hidden){
+    if(play&&active===session&&(r.source==='typed'||session)&&r.answer&&aloud.checked&&r.from!==r.to&&!session?.paused&&!studio.hidden){
       if(session)playInOrder(session);
       else speak(r,r.play,true);
     }else if(session)playInOrder(session);
   }
   function playInOrder(s){
-    if(session!==s||s.paused||s.saying||!aloud.checked||studio.hidden)return;
+    if(session!==s||s.finishing||s.paused||s.saying||!aloud.checked||studio.hidden)return;
     while(s.next<rows.length){
       const r=rows[s.next];
       if(r.pending)return;
@@ -271,12 +287,12 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
       return;
     }
   }
-  async function add(text,code,start,end,source){
+  async function add(text,code,start,end,source,uncertain=false){
     if(source!=='typed'&&loopback(text,code))return;
     const duplex=source==='screen'?false:shared?(source==='typed'||addMic.checked):(bilingual()||both.checked&&spoken.value==='auto');
     const way=direction(code,prefs.home,partner,duplex);
     if(way)partner=way.partner;
-    const r={text,from:way?.from,to:way?.to||prefs.home,start,end,source,dom:node('article','capItem')};
+    const r={text,uncertain,from:way?.from,to:way?.to||prefs.home,start,end,source,dom:node('article','capItem')};
     if(!rows.length)stream.replaceChildren();
     rows.push(r);stream.append(r.dom);
     $('liveTime').textContent=stamp(elapsed());
@@ -298,7 +314,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     serial=serial.then(run,run);await serial;
   }
   async function keepAwake(){
-    if(!session||session.demo||session.paused||document.hidden||wake)return;
+    if(!session||session.finishing||session.demo||session.paused||document.hidden||wake)return;
     const s=session;
     try{
       const handle=await navigator.wakeLock.request('screen');
@@ -309,7 +325,8 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
   function release(){wake?.release().catch(()=>{});wake=null}
   function listening(s){
     if(s!==session)return;
-    if(s.paused)notice('Paused · Resume to listen again');
+    if(s.finishing)notice('Microphone off · Finishing captions…');
+    else if(s.paused)notice('Paused · Resume to listen again');
     else if(textJobs.size)notice('Translating · Still listening…');
     else if((s.native||s.pair)&&!shared&&selected()!=='auto')notice('Listening in '+L[selected()].name+'…');
     else if(s.overrun)notice('Audio is arriving too fast. Some speech was skipped. Try closing other apps.',true);
@@ -371,7 +388,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
       }
       if(!demo&&streaming()){
         s.context=new ContextReader(state=>{
-          if(s!==session)return;
+          if(s!==session||enhanced())return;
           const el=$('contextStatus');
           el.hidden=selected()==='hi'&&!shared;
           el.textContent=state==='ready'?'English sentence detection is on':state==='loading'?
@@ -380,12 +397,12 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
       }
         if(streaming()&&(demo||!fast())){
           s.pair=new PairEngine({
-            context:s.context,
+            context:s.context,enhanced:quality.checked&&(!demo||enhanced()),
             englishModel:englishLocale.value==='en-IN'?'in':'en',
             line:demo?null:(item,best)=>{
               if(s!==session||s.paused)return;
               clearDraft(item.key);
-              add(best.text,best.code,item.start,item.end,item.source);
+              add(best.text,best.code,item.start,item.end,item.source,best.uncertain);
             },
             notice:m=>{if(s===session)notice(m)},
             draft:(item,best)=>{
@@ -397,7 +414,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
               clearDraft(item.key);
               if(best){
                 if(s.demo){
-                  const work=add(best.text,best.code,item.start,item.end,item.source);
+                  const work=add(best.text,best.code,item.start,item.end,item.source,best.uncertain);
                   work.finally(()=>{if(s===session)stop('Sample complete · No microphone used',false,true)});
                   return;
                 }
@@ -430,6 +447,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
           return;
         }
         s.capture=new Capture({clock:elapsed,chunk:c=>enqueue(s,c),
+          enhanced:source=>s.pair?.enhanced&&(shared&&source==='mic'?prefs.home:selected())==='en',
           feed:s.pair?frame=>s.pair.feed(frame,shared&&frame.source==='mic'?prefs.home:selected()):null,
           level:energy=>{
             if(s!==session||!s.ready||performance.now()-levelAt<85)return;
@@ -439,7 +457,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
         if(s!==session)return;
         // Capture the first utterance while the speech worker warms up.
       }
-      if(s.context&&(selected()!=='hi'||(shared&&addMic.checked)))s.context.start();
+      if(s.context&&!enhanced()&&(selected()!=='hi'||(shared&&addMic.checked)))s.context.start();
       s.preparing=true;notice('Preparing the speech model…');
       if(s.pair)await s.pair.load(demo?'en':shared&&addMic.checked?'auto':selected());
       else{
@@ -448,6 +466,10 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
       }
       if(s!==session)return;
       s.preparing=false;s.ready=true;origin??=performance.now();
+      if(!demo&&enhanced()){
+        $('contextStatus').hidden=false;
+        $('contextStatus').textContent='Enhanced English sentence detection is on';
+      }
       if(demo){
         notice('Reading sample audio…');
         const response=await fetch(s.pair?'./station.pcm':'./sample.pcm',{signal:(s.sample=new AbortController()).signal});
@@ -472,7 +494,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
       clockId=setInterval(()=>{$('liveTime').textContent=stamp(elapsed())},1000);
     }catch(e){
       if(s!==session)return;
-      const why=s.preparing&&s.pair?'Couldn’t load English + Hindi. Check your connection or select Auto-detect for the multilingual model.':s.preparing?'Couldn’t load the model. Check your network, memory and access to Hugging Face and jsDelivr. You can still type below.':({
+      const why=s.preparing&&enhanced()?'Couldn’t load Enhanced English. Turn it off for the smaller speech model or try again.':s.preparing&&s.pair?'Couldn’t load English + Hindi. Check your connection or select Auto-detect for the multilingual model.':s.preparing?'Couldn’t load the model. Check your network, memory and access to Hugging Face and jsDelivr. You can still type below.':({
         NotAllowedError:shared?'Sharing was cancelled or blocked. Share a tab with audio to try again.':'Allow microphone access in browser settings or type below.',
         NotFoundError:'No available audio input. Check your device or type below.',
         NotReadableError:'Audio is unavailable. Check that your device allows capture and retry.',
@@ -482,14 +504,30 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
       stop(why,true);
     }
   }
+  function finishLive(){
+    const s=session;
+    if(!s?.pair||s.demo||!s.ready||s.paused||s.finishing){stop();return}
+    // Disconnect both physical inputs immediately. Allow the last captured
+    // words and outstanding translations to finish without reopening audio.
+    s.finishing=true;
+    stopAudio();release();
+    for(const entry of s.capture.nodes)entry.segment.flush(elapsed(),'stop');
+    s.capture.stop();
+    $('pauseLive').hidden=true;
+    $('startLive').textContent='Cancel';
+    for(const id of ['detectBoth','lockEnglish','lockHindi'])$(id).disabled=true;
+    listening(s);
+    s.finishTimer=setTimeout(()=>{if(session===s)stop('Stopped. The final words took too long to process.',true)},18000);
+    s.pair.finish(()=>{if(session===s)stop()});
+  }
   function stop(reason='Stopped · You can start another session.',alert=false,finishPlayback=false){
     const s=session;session=null;clearDraft();$('contextStatus').hidden=true;
     if(s)$('liveTime').textContent=stamp(elapsed());
     if(!finishPlayback){++talkToken;stopAudio()}
     if(s){
       s.finishExample?.();s.example?.close().catch(()=>{});s.sample?.abort();s.engine?.stop();s.context?.close();s.pair?.stop();s.capture?.stop();s.queue.length=0;
-      clearInterval(clockId);release();
-      if(!finishPlayback)for(const job of textJobs)job.abort();
+      clearInterval(clockId);clearTimeout(s.finishTimer);release();
+      // Captions already submitted can finish translating after Stop.
     }
     view();notice(reason,alert);
   }
@@ -518,7 +556,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     openModal('How to use Live');
     const g=node('div','guide muted');
     const tips=[
-      ['Continuous captions','For English, choose English in the speaker bar and select the accent. The app watches for punctuation, stable words, short gaps and changes of sentence. Lingua waits for a complete thought. Tap Translate now to send the visible words and keep listening. Early words may change. The microphone stays open during playback, so use headphones.'],
+      ['Continuous captions','Choose English in the speaker bar. Enhanced English uses a local speech model with punctuation. Turn it off to choose a regional model if captions lag. Tap Check wording to correct a less certain line. The app watches for punctuation, stable words, short gaps and changes of sentence. Lingua waits for a complete thought. Tap Translate now to send the visible words and keep listening. Early words may change. The microphone stays open during playback, so use headphones.'],
       ['English and Hindi','Select English + Hindi and Auto for automatic switching. Choose English or हिन्दी to focus on one speaker. Only committed lines use online translation.'],
       ['Fast mic','If your browser offers this switch, you can use dictation instead of downloading models. Select the speaking language and change it when the other person replies. Your browser may process audio online.'],
       ['Face to face','Select Microphone, Auto-detect and your language. Start listening and wait for the model to load. Have the other person speak first. Pause briefly between turns. With both ways on, your reply goes to the last other language detected.'],
@@ -539,7 +577,13 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
         clearDraft();
       }
       speaker=code;
-      if(session?.context&&code!=='hi')session.context.start();
+      if(session?.context&&code!=='hi'){
+        if(enhanced())$('contextStatus').textContent='Enhanced English sentence detection is on';
+        else{
+          session.context.start();
+          $('contextStatus').textContent=session.context.ready?'English sentence detection is on':'Using speech and pauses for captions.';
+        }
+      }
       $('contextStatus').hidden=code==='hi'||!session?.context;
       if(session?.pair&&session.ready)listening(session);
       if(session?.native){session.capture.change(code);notice('Switching to '+L[code].name+'…')}
@@ -559,7 +603,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
   addMic.onchange=refresh;
   aloud.onchange=()=>{prefs.aloud=aloud.checked;save();$('headphoneHint').hidden=!aloud.checked;if(session)session.next=rows.length;if(!aloud.checked){++talkToken;stopAudio()}};
   $('popout').onclick=float;$('howLive').onclick=help;
-  $('startLive').onclick=()=>session?stop():start();
+  $('startLive').onclick=()=>session?finishLive():start();
   $('pauseLive').onclick=pause;
   $('liveCopy').onclick=()=>copy(formatTranscript(rows));$('liveSave').onclick=exportRows;
   $('liveClear').onclick=()=>confirmClear('Clear live captions?','This removes the live transcript from this tab.','Clear captions',()=>{

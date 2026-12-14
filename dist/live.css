@@ -146,9 +146,12 @@
 
 /* Give captions the space occupied by inactive setup controls on phones. */
 @media(max-width:740px){
- .isRunning #liveInputs:disabled,.isRunning #fastLabel,.isRunning #fastNote,.isRunning #lockHelp{display:none}
+ .isRunning #liveInputs:disabled,.isRunning #qualityLabel,.isRunning #fastLabel,.isRunning #fastNote,.isRunning #lockHelp{display:none}
  .isRunning #speakerLock{margin-bottom:6px}
  .isRunning .liveForm{padding-bottom:11px}
  .isRunning #stream:not(:has(.capEmpty)){height:clamp(185px,35dvh,345px)}
  .isRunning #draft{max-height:15dvh}
 }
+
+.capItem .edit.uncertain{color:#804207;background:#fff0d1;padding:4px 8px;border-radius:8px;font-size:.88rem;white-space:normal;line-height:1.25}
+@media(max-width:520px){.capItem>div:first-child{flex-wrap:wrap;row-gap:4px}}

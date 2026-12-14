@@ -2,11 +2,11 @@ import * as ort from './ort.wasm.min.mjs';
 import files from './files.js';
 
 // Only public model weights are cached. Text stays in this worker.
-async function asset(parts){
+export async function asset(parts,base=import.meta.url,progress=()=>{}){
   const cache=await globalThis.caches?.open('lingua-sentences-v1').catch(()=>null);
   const data=[];
   for(const [name,size] of parts){
-    const url=new URL(name,import.meta.url);
+    const url=new URL(name,base);
     const saved=await cache?.match(url).catch(()=>null);
     const response=saved||await fetch(url,{credentials:'same-origin'});
     if(!response.ok)throw Error('Sentence model download failed');
@@ -18,7 +18,7 @@ async function asset(parts){
       throw Error('Bad model file');
     }
     if(!saved&&cache)await cache.put(url,new Response(bytes)).catch(()=>{});
-    data.push(bytes);
+    data.push(bytes);progress(size);
   }
   const stream=new Blob(data).stream().pipeThrough(new DecompressionStream('gzip'));
   return new Response(stream);

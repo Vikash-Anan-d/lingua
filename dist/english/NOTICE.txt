@@ -1,0 +1,6 @@
+Whisper Base English by OpenAI, MIT license in LICENSE.txt.
+https://github.com/openai/whisper
+Quantized ONNX export by ONNX Community
+https://huggingface.co/onnx-community/whisper-base.en/tree/51eefc0af78b103839eda9e7e4f4186acc6517fe
+Lingua slices the positional embeddings according to the input duration, extracts the vocabulary and suppression list, and compresses and splits the files.
+ONNX Runtime Web by Microsoft, MIT license in ../context/ORT-LICENSE.txt.

@@ -1,0 +1,1 @@
+export default {"encoder":[["encoder-2972ca2eb02d3dab.bin",8388608],["encoder-c9c4dd7aae6a215f.bin",7036443]],"decoder":[["decoder-b955b2ffeac6cf03.bin",8388608],["decoder-ddb110431ce7dd6a.bin",8388608],["decoder-227f63725da354e9.bin",8388608],["decoder-2ba3e734cc8a4ac0.bin",5491796]],"meta":[["meta-bf50e08edd023380.bin",209467]]};

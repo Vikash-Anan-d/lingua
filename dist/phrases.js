@@ -65,6 +65,18 @@ export function phraseNumber(text,from){
   return languages[from].phrases.findIndex(x=>normal(x)===t);
 }
 export function lookup(text,from,to){
+  // Very short conversational turns are both frequent and ambiguous
+  // for general-purpose translation memories. Keep these local.
+  if(from==='en'&&to==='hi'){
+    const key=normal(text);
+    if(/^(?:yeah|yep)$/.test(key))return 'हाँ।';
+    if(/^(?:sure|certainly|definitely|absolutely|of course)$/.test(key))return 'हाँ, बिल्कुल।';
+    if(/^(?:nope|no thanks|no thank you)$/.test(key))return key==='nope'?'नहीं।':'नहीं, धन्यवाद।';
+    if(/^(?:(?:okay|ok|all right|alright|fine|sure|understood|got it)(?: |$))+$/.test(key))return 'ठीक है।';
+    if(/^(?:(?:okay|ok|yes|alright) )*(?:great|perfect|excellent|very good|wonderful)$/.test(key))return 'बहुत अच्छा।';
+    if(/^(?:sorry|my apologies|i apologize)$/.test(key))return 'माफ़ कीजिए।';
+    if(/^(?:bye|bye bye|see you|see you later)$/.test(key))return 'फिर मिलेंगे।';
+  }
   const i=phraseNumber(text,from);
   return i<0 ? '' : languages[to].phrases[i];
 }

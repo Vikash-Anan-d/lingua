@@ -1,4 +1,4 @@
-import {SentenceStream,incomplete} from './sentences.js';
+import {SentenceStream,incomplete,pauseCompletes} from './sentences.js';
 import {phraseNumber} from './phrases.js';
 const codes=['en','hi'];
 const vocab={
@@ -21,35 +21,37 @@ export function choose(results){
   return Object.values(results).filter(x=>x.text).sort((a,b)=>rank(b.code,b.text,b.words)-rank(a.code,a.text,a.words))[0];
 }
 export class PairEngine{
-  constructor({notice,draft,complete,fail,englishModel="en",line,context}){
-    Object.assign(this,{notice,draft,complete,fail,englishModel,line,context});
+  constructor({notice,draft,complete,fail,englishModel="en",line,context,enhanced=false}){
+    Object.assign(this,{notice,draft,complete,fail,englishModel,line,context,enhanced});
     this.rest=new Map();
     this.loading={};this.available=new Set();this.awaiting={};
     this.workers={};this.open=new Map();this.pending=new Map();
     this.serial=0;this.stopped=false;this.backlog=[];this.progress={};
   }
   // With a pinned speaker only one decoder loads or consumes microphone audio.
-  prepare(code){
-    if(this.loading[code])return this.loading[code];
-    this.awaiting[code]=[];
-    return this.loading[code]=new Promise((resolve,reject)=>{
-      const w=new Worker(new URL('./voice/recognize.js',import.meta.url));
-      this.workers[code]=w;
+  prepare(channel){
+    const code=channel==='accurate'?'en':channel;
+    const enhanced=channel==='accurate';
+    if(this.loading[channel])return this.loading[channel];
+    this.awaiting[channel]=[];
+    return this.loading[channel]=new Promise((resolve,reject)=>{
+      const w=enhanced?new Worker(new URL('./english/worker.js',import.meta.url),{type:'module'}):new Worker(new URL('./voice/recognize.js',import.meta.url));
+      this.workers[channel]=w;
       const problem=()=>this.ready?this.fail():reject(Error('The speech pack could not be loaded.'));
       w.onerror=problem;
       w.onmessage=({data:m})=>{
         if(this.stopped)return;
         if(m.kind==='ready'){
-          this.available.add(code);
-          for(const frame of this.awaiting[code])w.postMessage(frame);
-          this.awaiting[code]=[];
+          this.available.add(channel);
+          for(const frame of this.awaiting[channel])w.postMessage(frame);
+          this.awaiting[channel]=[];
           resolve();
           if(this.ready)this.notice('Listening for speech…');
           return;
         }
         if(m.kind==='error'){problem();return}
         if(m.kind==='loading'){
-          this.progress[code]=m.downloaded;
+          this.progress[channel]=m.downloaded;
           const mb=Math.round(Object.values(this.progress).reduce((a,b)=>a+b,0)/1048576);
           const names=Object.keys(this.workers).length>1?'English and Hindi':code==='hi'?'Hindi':'English';
           this.notice('Loading '+names+' · '+mb+' MB');
@@ -57,8 +59,17 @@ export class PairEngine{
         }
         const current=this.pending.get(m.key);
         if(!current||current.done)return;
+        if(m.kind==='preview'){
+          // Preview tokens never confirm a boundary. An explicit Translate
+          // now may still commit the text that is actually on the screen.
+          if(current.key!==this.pending.keys().next().value)return;
+          if(!current.slicer){current.slicer=new SentenceStream(true);current.draftLang=code}
+          const preview=current.slicer.preview(this.join(current,code,m.text));
+          if(preview)this.draft(current,{code,text:preview});
+          return;
+        }
         const run=marks=>this.result(code,m,marks);
-        if(!this.context){run(null);return}
+        if(!this.context||m.enhanced){run(null);return}
         this.context.submit(()=>code==='en'?this.join(current,code,m.text):'',
           m.kind==='draft'?code+'-'+m.key:null,run);
       };
@@ -109,6 +120,7 @@ export class PairEngine{
     const item=this.pending.get(m.key);
     if(!item)return;
     if(item.done||item.locked&&item.locked!==code)return;
+    if(m.enhanced)item.uncertain=m.uncertain;
     const final=m.kind==='final';
     const text=this.join(item,code,m.text);
     item.results[code]={code,text,words:m.words||[],final,marks};
@@ -130,9 +142,12 @@ export class PairEngine{
         // Another decoder's update cannot confirm this language's words.
         if(best.code!==code&&item.draftLang===best.code)return;
         if(item.draftLang!==best.code){
-          item.draftLang=best.code;item.slicer=new SentenceStream();
+          item.draftLang=best.code;item.slicer=new SentenceStream(item.enhanced);
         }
-        const {segments,tail}=item.slicer.update(best.text,false,best.marks);
+        let {segments,tail}=item.slicer.update(best.text,false,best.marks);
+        if(m.enhanced&&item.gaps?.has(Math.round(m.seconds*16000))&&item.gaps.size===1&&m.confidence>=.60&&pauseCompletes(tail)){
+          segments.push(item.slicer.commit());tail='';
+        }
         if(segments.length){
           this.attach(item,best.code);
           item.locked=best.code;
@@ -146,7 +161,7 @@ export class PairEngine{
     }
   }
   async load(lock='auto'){
-    const jobs=(codes.includes(lock)?[lock]:codes).map(code=>this.prepare(code));
+    const jobs=(codes.includes(lock)?[lock]:codes).map(code=>this.prepare(lock==='en'&&this.enhanced?'accurate':code));
     let timeout;
     try{
       await Promise.race([Promise.all(jobs),new Promise((_,reject)=>timeout=setTimeout(()=>reject(Error('Download timed out.')),160000))]);
@@ -161,15 +176,15 @@ export class PairEngine{
     let remaining=segments.reduce((n,x)=>n+x.length,0);
     for(const text of segments){
       const end=from+Math.max(0,until-from)*text.length/remaining;
-      this.line({start:from,end,source:item.source,key:item.key},{code,text});
+      this.line({start:from,end,source:item.source,key:item.key},{code,text,uncertain:item.uncertain});
       remaining-=text.length;
       item.cursor=from=end;
     }
   }
-  send(code,frame){
-    if(this.available.has(code)){this.workers[code].postMessage(frame);return}
-    if(!this.loading[code])this.prepare(code).catch(()=>{if(!this.stopped)this.fail()});
-    this.awaiting[code].push(frame);
+  send(channel,frame){
+    if(this.available.has(channel)){this.workers[channel].postMessage(frame);return}
+    if(!this.loading[channel])this.prepare(channel).catch(()=>{if(!this.stopped)this.fail()});
+    this.awaiting[channel].push(frame);
   }
   drain(){
     // The two recognizers run concurrently. Commit in the original speaking order.
@@ -178,9 +193,10 @@ export class PairEngine{
       this.pending.delete(key);
       const best=item.locked?item.results[item.locked]:choose(Object.values(item.results).filter(v=>v.final));
       if(best&&this.line){
-        const decoder=item.draftLang===best.code?item.slicer:new SentenceStream();
+        const decoder=item.draftLang===best.code?item.slicer:new SentenceStream(item.enhanced);
         this.attach(item,best.code);
-        const hold=item.reason==='window'||item.reason==='pause'&&best.code==='en'&&incomplete(best.text);
+        const hold=item.reason==='window'||item.reason==='pause'&&best.code==='en'&&
+          incomplete(item.enhanced?best.text.replace(/[.,!?]+$/u,''):best.text);
         const {segments,tail}=decoder.update(best.text,true,best.marks,hold);
         const end=tail&&best.text?item.end-(item.end-item.start)*tail.length/best.text.length:item.end;
         this.emitLines(item,best.code,segments,end);
@@ -188,6 +204,16 @@ export class PairEngine{
         if(tail)this.hold(item,best.code,tail);
       }else this.complete(item,best);
     }
+    if(!this.pending.size&&this.finishing){
+      const done=this.finishing;
+      this.finishing=null;
+      for(const row of this.rest.values())this.commit(row.key);
+      done();
+    }
+  }
+  finish(done){
+    this.finishing=done;
+    this.drain();
   }
   feed(frame,lock='auto'){
     if(this.stopped)return;
@@ -203,16 +229,21 @@ export class PairEngine{
     const {source,samples,finish,start}=frame;
     let item=this.open.get(source);
     if(!item){
-      if(this.pending.size>=6){this.notice('Falling behind. Pause or select one speaker.');return}
-      item={key:++this.serial,source,start,end:start,codes:codes.includes(lock)?[lock]:codes,results:{}};
+      if(this.pending.size>=12){this.notice('Falling behind. Pause or select one speaker.');return}
+      item={key:++this.serial,source,start,end:start,enhanced:lock==='en'&&this.enhanced,codes:codes.includes(lock)?[lock]:codes,results:{}};
       this.pending.set(item.key,item);this.open.set(source,item);
     }
     item.end+=samples.length/16000;
+    if(frame.reason==='gap'&&item.enhanced){
+      (item.gaps??=new Set()).add(Math.round((item.end-item.start)*16000));
+      return;
+    }
     if(finish)item.reason=frame.reason;
-    for(const lang of item.codes)this.send(lang,{key:item.key,samples,finish});
+    for(const lang of item.codes)this.send(item.enhanced?'accurate':lang,{key:item.key,source,start,samples,finish,checkpoint:frame.checkpoint});
     if(finish)this.open.delete(source);
   }
   cancel(source){
+    this.workers.accurate?.postMessage({clear:true});
     for(const [id,row] of this.rest)if(!source||id===source){
       clearTimeout(row.timer);this.rest.delete(id);
     }
@@ -220,8 +251,9 @@ export class PairEngine{
     for(const [key,item] of this.pending){
       if(source&&item.source!==source)continue;
       this.pending.delete(key);
+      if(item.enhanced&&this.open.get(item.source)!==item)this.send('accurate',{key,cancel:true});
       if(this.open.get(item.source)===item){
-        for(const lang of item.codes)this.send(lang,{key,cancel:true});
+        for(const lang of item.codes)this.send(item.enhanced?'accurate':lang,{key,cancel:true});
         this.open.delete(item.source);
       }
     }
@@ -230,7 +262,7 @@ export class PairEngine{
   stop(){
     for(const row of this.rest.values())clearTimeout(row.timer);
     this.rest.clear();
-    this.stopped=true;this.backlog=[];this.awaiting={};this.open.clear();this.pending.clear();
+    this.finishing=null;this.stopped=true;this.backlog=[];this.awaiting={};this.open.clear();this.pending.clear();
     for(const w of Object.values(this.workers))w.terminate();
   }
 }
