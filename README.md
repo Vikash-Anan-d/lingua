@@ -18,6 +18,8 @@ For a source ZIP, run `python3 prepare_speech.py` (or `py prepare_speech.py` on 
 
 ## Live interpreting
 
+For a noisy room, enable **Push-to-talk** with **Microphone** selected. Start listening, hold **Hold to speak** while you talk, then release to mute the mic. The mic can still pick up someone talking at the same time. If recognized Hindi text needs review, use **Check wording** before translating.
+
 1. Set **My language**. The initial choice is Hindi. Choose **Auto-detect** for the spoken language or select a known source to improve accuracy.
 2. Choose **Microphone** for a face-to-face conversation. With **Translate both ways** on, ask the other person to speak first. Wait for the translation before replying. When the app hears your own language it translates into the last other language detected. While you wait for the other speaker, typed replies can use the same translation path.
 3. Select **Start listening** and grant permission. The general Auto-detect option downloads the multilingual Whisper model and its runtime. Wait for the listening indicator. For a test without microphone access, select **Try a voice sample**.

@@ -24,6 +24,8 @@
 #startLive.stopLive{background:#a83426}
 #startLive.stopLive:hover{background:#8e2a1a}
 #pauseLive{padding:0 15px}
+#holdMic{margin-top:10px;touch-action:none;user-select:none}
+#holdMic[aria-pressed=true]{background:#a83426}
 .captions{background:var(--mint);border-left:1px solid var(--line);padding-top:20px;padding-bottom:13px}
 .capHead,.capTitle,.capTools,.below,.below>div,#liveState{display:flex;align-items:center;gap:14px}
 .capHead,.below{justify-content:space-between}

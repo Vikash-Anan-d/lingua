@@ -83,3 +83,6 @@ export function formatTranscript(rows,kind='txt'){
     return '['+stamp(r.start)+'] '+source+' · '+r.text+(r.answer&&r.to!==r.from?'\n'+L[r.to].name+' · '+r.answer:'');
   }).join('\n\n');
 }
+export function hindiNeedsScriptReview(text){
+  return /\p{Letter}/u.test(text)&&!/[\p{Script=Devanagari}\p{Script=Latin}]/u.test(text);
+}

@@ -26,9 +26,10 @@ export class Inference {
   }
 }
 export class Capture {
-  constructor({clock,chunk,level,end,feed,enhanced}){
-    Object.assign(this,{clock,chunk,level,end,feed,enhanced});
+  constructor({clock,chunk,level,end,feed,enhanced,pushToTalk=false}){
+    Object.assign(this,{clock,chunk,level,end,feed,enhanced,pushToTalk});
     this.nodes=[];this.streams=[];this.stopped=false;this.paused=false;
+    this.held=false;
   }
   track(stream,source){
     if(!stream.getAudioTracks().length||this.stopped){
@@ -37,6 +38,7 @@ export class Capture {
       throw Error('Audio wasn’t shared. Choose a tab or screen and enable Share audio.');
     }
     this.streams.push({stream,source});
+    if(this.pushToTalk&&source==='mic')for(const t of stream.getAudioTracks())t.enabled=false;
     for(const t of stream.getTracks())t.addEventListener('ended',()=>{if(!this.stopped)this.end('Audio sharing ended.')});
   }
   async start(shared,includeMic){
@@ -68,7 +70,7 @@ export class Capture {
       const node=new AudioWorkletNode(this.ctx,'lingua-mono',{channelCount:1,channelCountMode:'explicit'});
       const segment=new Segmenter(t=>this.chunk({...t,source}),this.feed?(t=>this.feed({...t,source})):null,()=>this.enhanced?.(source));
       node.port.onmessage=({data})=>{
-        if(this.stopped||this.paused)return;
+        if(this.stopped||this.paused||source==='mic'&&this.pushToTalk&&!this.held)return;
         this.level(segment.push(data,this.clock()));
       };
       const silent=this.ctx.createGain();silent.gain.value=0;
@@ -80,9 +82,20 @@ export class Capture {
   }
   pause(value){
     this.paused=value;
+    this.held=false;
     for(const n of this.nodes)n.segment.reset();
-    for(const {stream} of this.streams)for(const t of stream.getAudioTracks())t.enabled=!value;
+    for(const {stream,source} of this.streams)for(const t of stream.getAudioTracks())t.enabled=!value&&!(source==='mic'&&this.pushToTalk);
     if(!value)this.ctx?.resume().catch(()=>{});
+  }
+  hold(value){
+    if(!this.pushToTalk||this.stopped||this.paused||this.held===value)return;
+    this.held=value;
+    for(const {stream,source} of this.streams){
+      if(source==='mic')for(const t of stream.getAudioTracks())t.enabled=value;
+    }
+    if(!value)for(const entry of this.nodes){
+      if(entry.source==='mic')entry.segment.flush(this.clock(),'release');
+    }
   }
   stop(){
     if(this.stopped)return;

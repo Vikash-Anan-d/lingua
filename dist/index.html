@@ -70,12 +70,14 @@
           </div>
           <p class="muted" id="lockHelp"></p>
         </div>
+        <label class="switchLine" id="pushToTalkLabel"><input type="checkbox" class="switch" id="pushToTalk">Push-to-talk</label>
         <label class="switchLine"><input type="checkbox" class="switch" id="aloud">Speak translations</label>
         <p id="headphoneHint" class="muted" hidden>Use headphones so the microphone hears you clearly during playback.</p>
         <div class="startRow">
           <button class="pill primary" id="startLive"><i data-i="wave"></i>Start listening</button>
           <button class="pill speak" id="pauseLive" hidden><i data-i="pause"></i>Pause</button>
         </div>
+        <button class="pill primary" id="holdMic" aria-pressed="false" hidden>Hold to speak</button>
       </div>
       <div class="captions">
         <div class="capHead">

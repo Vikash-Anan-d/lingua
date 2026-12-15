@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {clues,detectText,direction,formatTranscript,stamp} from '../dist/detect.js';
+import {clues,detectText,direction,formatTranscript,stamp,hindiNeedsScriptReview} from '../dist/detect.js';
 import {Segmenter} from '../dist/segment.js';
 import {Capture} from '../dist/capture.js';
 import {interpret,preparePair} from '../dist/engine.js';
@@ -14,6 +14,12 @@ test('common speech and text clues are multilingual',async()=>{
     ['أين المحطة؟','ar'],['저는 학생입니다.','ko'],['Dov’è la stazione?', 'it'],['Good morning!', 'en']
   ])assert.equal(await detectText(text),code,text);
   assert.equal(clues('..').code,'');
+});
+test('Hindi caption review accepts code-switching and Roman Hindi',()=>{
+  for(const text of ['भाई, push complete है ना?','Meeting kal hai','push complete','तू सही है भाई','2026']){
+    assert.equal(hindiNeedsScriptReview(text),false,text);
+  }
+  assert.equal(hindiNeedsScriptReview('(弦)'),true);
 });
 test('auto-detected speech routes to the preferred language and back to the latest partner',()=>{
   const first=direction('fr','hi','en',true);
@@ -52,6 +58,27 @@ test('missing audio and permission races release the shared tracks',()=>{
   capture.stop();
   assert.throws(()=>capture.track({getTracks:()=>[track],getAudioTracks:()=>[track]},'mic'),/Stopped/);
   assert.equal(stopped,2);
+});
+test('push-to-talk mutes between turns and flushes the held segment on release',()=>{
+  const track={enabled:true,addEventListener:()=>{}};
+  const capture=new Capture({clock:()=>2,pushToTalk:true});
+  capture.track({getAudioTracks:()=>[track],getTracks:()=>[track]},'mic');
+  assert.equal(track.enabled,false);
+  const rows=[],segment=new Segmenter(row=>rows.push(row));
+  capture.nodes.push({source:'mic',segment});
+  capture.hold(true);
+  assert.equal(track.enabled,true);
+  for(let i=1;i<=20;i++)segment.push(new Float32Array(320).fill(.03),i*.02);
+  capture.hold(false);
+  assert.equal(track.enabled,false);
+  assert.equal(rows.length,1);
+  capture.pause(true);
+  capture.hold(true);
+  assert.equal(track.enabled,false);
+  capture.pause(false);
+  assert.equal(track.enabled,false);
+  capture.hold(true);
+  assert.equal(track.enabled,true);
 });
 test('transcript export preserves both scripts, subtitle timing and failed captions',()=>{
   const rows=[{from:'en',to:'hi',start:1.2,end:4.1,text:'Hello!',answer:'नमस्ते!'},{from:'hi',to:'en',start:5,end:7,text:'धन्यवाद!',answer:''}];

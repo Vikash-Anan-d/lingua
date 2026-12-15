@@ -1,5 +1,5 @@
 import {languages as L} from './phrases.js';
-import {detectText,direction,stamp,formatTranscript,clues} from './detect.js';
+import {detectText,direction,stamp,formatTranscript,clues,hindiNeedsScriptReview} from './detect.js';
 import {interpret} from './engine.js';
 import {ContextReader} from './context.js';
 import {Dictation} from './dictation.js';
@@ -40,7 +40,9 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
   const englishOnly=()=>spoken.value==='en'&&(!shared||!addMic.checked||prefs.home==='hi');
   const streaming=()=>bilingual()||englishOnly();
   const selected=()=>englishOnly()?'en':speaker;
-  const fast=()=>!!Native&&streaming()&&!shared&&$('fastMic').checked;
+  const pushToTalk=$('pushToTalk'),holdMic=$('holdMic');
+  const gated=()=>!shared&&pushToTalk.checked;
+  const fast=()=>!!Native&&streaming()&&!shared&&!gated()&&$('fastMic').checked;
   const quality=$('quality');
   quality.checked=englishLink||prefs.quality!==false;
   const enhanced=()=>streaming()&&!fast()&&quality.checked&&selected()==='en';
@@ -107,7 +109,8 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     $('englishOptions').hidden=!streaming()||enhanced();
     $('lockHelp').hidden=!bilingual();
     $('headphoneHint').hidden=!aloud.checked;
-    $('fastLabel').hidden=!Native||shared;
+    $('pushToTalkLabel').hidden=shared;
+    $('fastLabel').hidden=!Native||shared||gated();
     $('fastNote').hidden=!Native||shared||!fast();
     $('fastMic').disabled=!!session;
     $('detectBoth').hidden=fast();
@@ -131,6 +134,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
       $('sourceHint').textContent='Keep speaking while '+L[prefs.home].name+' captions appear.';
       $('notice').textContent='Get permission before interpreting others. Enhanced English runs on your device after a 50 MB download. '+(prefs.allowOnline?'Only committed text goes to MyMemory. ':'Online text translation is off. ')+'Keep this tab open and your device awake.';
     }
+    if(gated())$('sourceHint').textContent='Start listening, then hold the button while speaking. Release it to mute the mic.';
     if(!session)$('startLive').innerHTML=icon(shared?'monitor':'wave')+(shared?'Share audio':'Start listening');
     if(!rows.length)empty();
   }
@@ -158,6 +162,10 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
   function view(){
     const s=session;
     $('fastMic').disabled=!!s;
+    pushToTalk.disabled=!!s;
+    holdMic.hidden=!s?.pushToTalk||!s.ready||s.finishing;
+    holdMic.disabled=!!s?.paused;
+    holdMic.setAttribute('aria-pressed',!!s?.capture?.held);
     for(const id of ['detectBoth','lockEnglish','lockHindi'])$(id).disabled=!!s?.demo;
     studio.classList.toggle('isRunning',!!s?.ready&&!s.paused);
     $('startLive').classList.toggle('stopLive',!!s);
@@ -292,11 +300,18 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     const duplex=source==='screen'?false:shared?(source==='typed'||addMic.checked):(bilingual()||both.checked&&spoken.value==='auto');
     const way=direction(code,prefs.home,partner,duplex);
     if(way)partner=way.partner;
-    const r={text,uncertain,from:way?.from,to:way?.to||prefs.home,start,end,source,dom:node('article','capItem')};
+    const review=source!=='typed'&&code==='hi'&&hindiNeedsScriptReview(text);
+    const r={text,uncertain:uncertain||review,from:way?.from,to:way?.to||prefs.home,start,end,source,dom:node('article','capItem')};
     if(!rows.length)stream.replaceChildren();
     rows.push(r);stream.append(r.dom);
     $('liveTime').textContent=stamp(elapsed());
     refresh();
+    if(review&&r.from!==r.to){
+      r.error='Check the Hindi wording before translating.';
+      render(r);
+      if(session?.ready&&!session.paused)listening(session);
+      return;
+    }
     const work=translateRow(r,true);
     if(session?.ready&&!session.demo&&!session.paused)listening(session);
     await work;
@@ -327,6 +342,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     if(s!==session)return;
     if(s.finishing)notice('Microphone off · Finishing captions…');
     else if(s.paused)notice('Paused · Resume to listen again');
+    else if(s.pushToTalk&&!s.capture.held)notice('Microphone muted · Hold to speak');
     else if(textJobs.size)notice('Translating · Still listening…');
     else if((s.native||s.pair)&&!shared&&selected()!=='auto')notice('Listening in '+L[selected()].name+'…');
     else if(s.overrun)notice('Audio is arriving too fast. Some speech was skipped. Try closing other apps.',true);
@@ -364,7 +380,8 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
       if(s.demo){
         const success=rows.length>s.initial;
         stop(success?'Sample complete · No microphone used':'No words detected in this sample.',!success,true);
-      }else listening(s);
+      }else if(s.finishing)stop();
+      else listening(s);
     }catch(e){
       if(s===session)stop('Couldn’t process the audio. Try again with fewer tabs open or type below.',true);
     }finally{s.processing=false}
@@ -377,7 +394,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
   async function start(demo=false){
     if(session)return;
     stopAudio();
-    const s={demo,ready:false,paused:false,queue:[],initial:rows.length,next:rows.length,generation:0};session=s;
+    const s={demo,ready:false,paused:false,pushToTalk:!demo&&gated(),queue:[],initial:rows.length,next:rows.length,generation:0};session=s;
     view();
     try{
       if(demo&&globalThis.AudioContext){
@@ -446,7 +463,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
           s.capture.start();
           return;
         }
-        s.capture=new Capture({clock:elapsed,chunk:c=>enqueue(s,c),
+        s.capture=new Capture({clock:elapsed,chunk:c=>enqueue(s,c),pushToTalk:s.pushToTalk,
           enhanced:source=>s.pair?.enhanced&&(shared&&source==='mic'?prefs.home:selected())==='en',
           feed:s.pair?frame=>s.pair.feed(frame,shared&&frame.source==='mic'?prefs.home:selected()):null,
           level:energy=>{
@@ -506,19 +523,21 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
   }
   function finishLive(){
     const s=session;
-    if(!s?.pair||s.demo||!s.ready||s.paused||s.finishing){stop();return}
+    if((!s?.pair&&!s?.pushToTalk)||s.demo||!s.ready||s.paused||s.finishing){stop();return}
     // Disconnect both physical inputs immediately. Allow the last captured
     // words and outstanding translations to finish without reopening audio.
     s.finishing=true;
     stopAudio();release();
     for(const entry of s.capture.nodes)entry.segment.flush(elapsed(),'stop');
     s.capture.stop();
+    holdMic.hidden=true;
     $('pauseLive').hidden=true;
     $('startLive').textContent='Cancel';
     for(const id of ['detectBoth','lockEnglish','lockHindi'])$(id).disabled=true;
     listening(s);
     s.finishTimer=setTimeout(()=>{if(session===s)stop('Stopped. The final words took too long to process.',true)},18000);
-    s.pair.finish(()=>{if(session===s)stop()});
+    if(s.pair)s.pair.finish(()=>{if(session===s)stop()});
+    else process(s);
   }
   function stop(reason='Stopped · You can start another session.',alert=false,finishPlayback=false){
     const s=session;session=null;clearDraft();$('contextStatus').hidden=true;
@@ -537,6 +556,13 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     s.paused=!s.paused;s.capture.pause(s.paused);
     if(s.paused){s.generation++;s.next=rows.length;s.queue=[];s.pair?.cancel();clearDraft();stopAudio();release()}else{keepAwake();if(!s.pair)process(s)}
     view();listening(s);
+  }
+  function hold(value){
+    const s=session;
+    if(!s?.pushToTalk||!s.ready||s.paused||s.finishing)return;
+    s.capture.hold(value);
+    holdMic.setAttribute('aria-pressed',s.capture.held);
+    if(!s.processing)listening(s);
   }
   function exportRows(){
     openModal('Export transcript');
@@ -591,6 +617,23 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     };
   }
   $('fastMic').onchange=()=>{speaker=fast()?(speaker==='auto'?other():speaker):englishLink?'en':'auto';refresh();notice()};
+  pushToTalk.onchange=()=>{if(gated())$('fastMic').checked=false;refresh();notice()};
+  holdMic.onpointerdown=e=>{
+    if(!e.isPrimary||e.button!==0)return;
+    e.preventDefault();
+    holdMic.focus();
+    holdMic.setPointerCapture(e.pointerId);
+    hold(true);
+  };
+  holdMic.onpointerup=holdMic.onpointercancel=holdMic.onlostpointercapture=()=>hold(false);
+  holdMic.onkeydown=holdMic.onkeyup=e=>{
+    if(e.key!==' '&&e.key!=='Enter')return;
+    e.preventDefault();
+    if(!e.repeat)hold(e.type==='keydown');
+  };
+  holdMic.onclick=e=>{if(e.detail===0)hold(!session?.capture?.held)};
+  holdMic.onblur=()=>hold(false);
+  window.addEventListener('blur',()=>hold(false));
   $('room').onclick=()=>{shared=false;refresh();notice()};
   $('shared').onclick=()=>{if(fast())speaker='auto';$('fastMic').checked=false;shared=true;refresh();notice()};
   home.onchange=()=>{if(bilingual()&&!['en','hi'].includes(home.value))prefs.spoken='auto';setHome(home.value);partner=partnerDefault();refresh()};
@@ -612,7 +655,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
   $('translateLive').onclick=send;
   typed.oninput=()=>{typed.style.height='auto';typed.style.height=Math.min(typed.scrollHeight,98)+'px'};
   typed.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}};
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)keepAwake()});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)hold(false);else keepAwake()});
   window.addEventListener('pagehide',()=>{stop();closeFloat()});
   refresh();view();notice();
   return {refresh,stop,closeFloat,running:()=>!!session};
