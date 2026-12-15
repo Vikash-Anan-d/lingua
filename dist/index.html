@@ -70,15 +70,17 @@
         </div>
         <label id="fastLabel" class="switchLine" hidden><input class="switch" type="checkbox" id="fastMic" aria-describedby="fastNote">Browser speech recognition</label>
         <p id="fastNote" class="muted" hidden>Your browser may send microphone audio to its speech service.</p>
-        <label class="switchLine" id="pushToTalkLabel"><input type="checkbox" class="switch" id="pushToTalk">Push-to-talk</label>
-        <label class="switchLine"><input type="checkbox" class="switch" id="reviewLive">Review before translating</label>
+        <label class="switchLine" id="pushToTalkLabel"><input type="checkbox" class="switch" id="pushToTalk">Manual microphone</label>
         <label class="switchLine"><input type="checkbox" class="switch" id="aloud">Speak translations</label>
         <p id="headphoneHint" class="muted" hidden>Use headphones so the microphone hears you clearly during playback.</p>
         <div class="startRow">
           <button class="pill primary" id="startLive"><i data-i="wave"></i>Start listening</button>
           <button class="pill speak" id="pauseLive" hidden><i data-i="pause"></i>Pause</button>
         </div>
-        <button class="pill primary" id="holdMic" aria-pressed="false" hidden>Hold to speak</button>
+        <div id="micTurnControls" hidden>
+          <button class="pill primary" id="holdMic" aria-pressed="false">Hold to speak</button>
+          <button class="pill speak" id="tapMic" aria-pressed="false">Tap to speak</button>
+        </div>
       </div>
       <div class="captions">
         <div class="capHead">

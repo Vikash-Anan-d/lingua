@@ -7,13 +7,9 @@ class Widget{
   classList={add(){},remove(){},toggle(){}};
   setAttribute(k,v){this[k]=v}
   addEventListener(){}
-  append(...items){
-    for(const item of items)if(item instanceof Widget)item.parent=this;
-    this.children.push(...items)
-  }
+  append(...items){this.children.push(...items)}
   add(item){this.append(item)}
   replaceChildren(...items){this.children=items}
-  remove(){this.parent.children=this.parent.children.filter(item=>item!==this)}
   querySelector(){return new Widget()}
   focus(){}
   get lastElementChild(){return this.children.at(-1)}
@@ -61,45 +57,38 @@ test('simulated speech, editable text, translation, playback, denied access and 
   assert.equal(nodes.chatlog.children[1].children[1].textContent,'शुभ रात्रि!');
   assert.equal(nodes.message.lang,'hi');
 });
-test('Live defaults to muted turns and lets the user approve, discard, or bypass review',async()=>{
+test('Live tap-to-speak starts once, stops on the next tap, and translates automatically',async()=>{
   globalThis.Option=class{constructor(text,value){Object.assign(this,{text,value})}};
   globalThis.location={search:''};
   const {createLive}=await import('../dist/live.js');
   const prefs={home:'en',spoken:'en-hi',allowOnline:false};
   const live=createLive({prefs,save(){},getPair:()=>['hi','en'],setHome(){},stopAudio(){}});
   try{
-    assert.equal(nodes.reviewLive.checked,true);
     assert.equal(nodes.pushToTalk.checked,true);
-    nodes.pushToTalk.checked=false;
-    nodes.pushToTalk.onchange();
-    assert.equal(prefs.livePushToTalk,false);
     nodes.fastMic.checked=true;
     nodes.fastMic.onchange();
     nodes.lockHindi.onclick();
+    const previousMic=mic;
     nodes.startLive.onclick();
+    assert.equal(mic,previousMic);
+    nodes.tapMic.onclick();
+    assert.notEqual(mic,previousMic);
     assert.equal(mic.lang,'hi-IN');
-    const first=Object.assign([{transcript:'धन्यवाद!'}],{isFinal:true});
-    const background=Object.assign([{transcript:'यह पीछे की आवाज़ है।'}],{isFinal:true});
-    mic.onresult({results:[first,background]});
+    assert.equal(nodes.tapMic.textContent,'Tap to stop');
+    assert.equal(nodes.holdMic.disabled,true);
+    const final=Object.assign([{transcript:'धन्यवाद!'}],{isFinal:true});
+    mic.onresult({results:[final]});
     await settle();
     const row=nodes.stream.children[0];
-    const discarded=nodes.stream.children[1];
-    assert.match(discarded.children[2].textContent,/Review the caption/);
-    discarded.children[0].children.find(child=>child.textContent==='Discard').onclick();
-    assert.equal(nodes.stream.children.length,1);
     assert.equal(row.children[1].textContent,'धन्यवाद!');
-    assert.match(row.children[2].textContent,/Review the caption/);
-    const translate=row.children[0].children.find(child=>child.textContent==='Translate');
-    assert.ok(translate);
-    await translate.onclick();
     assert.equal(row.children[2].textContent,'Thank you!');
-    nodes.reviewLive.checked=false;
-    nodes.reviewLive.onchange();
-    assert.equal(prefs.liveReview,false);
-    const automatic=Object.assign([{transcript:'धन्यवाद!'}],{isFinal:true});
-    mic.onresult({results:[first,background,automatic]});
-    await settle();
-    assert.equal(nodes.stream.children[1].children[2].textContent,'Thank you!');
+    nodes.tapMic.onclick();
+    assert.equal(nodes.tapMic.textContent,'Tap to speak');
+    assert.equal(nodes.holdMic.disabled,false);
+    nodes.holdMic.onkeydown({type:'keydown',key:' ',repeat:false,preventDefault(){}});
+    assert.equal(nodes.tapMic.disabled,true);
+    nodes.holdMic.onkeyup({type:'keyup',key:' ',repeat:false,preventDefault(){}});
+    assert.equal(nodes.tapMic.disabled,false);
   }finally{
     live.stop();
     delete globalThis.Option;
