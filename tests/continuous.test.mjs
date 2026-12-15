@@ -70,6 +70,30 @@ test('Fast mic commits before isFinal, accepts mixed slots and ignores replayed 
   dict.stop();
 });
 
+test('releasing while mic permission is pending stops recognition when it opens',()=>{
+  let rec,opened=0,stopCalls=0;
+  class Browser {
+    start(){rec=this}
+    stop(){
+      stopCalls++;
+      if(!this.open)throw new DOMException('Pending permission','InvalidStateError');
+      this.onerror({error:'aborted'});this.onend();
+    }
+    abort(){}
+  }
+  const dict=new Dictation({Recognition:Browser,code:'en',clock:()=>0,pushToTalk:true,
+    ready(){opened++},fail:assert.fail,draft(){},final:assert.fail});
+  dict.hold(true);
+  dict.hold(false);
+  assert.equal(stopCalls,1);
+  rec.open=true;rec.onstart();
+  assert.equal(stopCalls,2);
+  assert.equal(dict.rec,null);
+  assert.equal(dict.listening,false);
+  assert.equal(opened,0);
+  dict.stop();
+});
+
 test('one decoder can translate while the microphone continues streaming the next sentence',async t=>{
   const workers=[],lines=[],drafts=[],finished=[];
   const original=globalThis.Worker;

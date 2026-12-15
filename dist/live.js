@@ -37,6 +37,9 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     if(!paired()||englishLink)prefs.home='hi';
   }
   const Native=window.SpeechRecognition||window.webkitSpeechRecognition;
+  const phoneLayout=window.matchMedia('(max-width: 740px) and (pointer: coarse)');
+  const fastMic=$('fastMic');
+  fastMic.checked=prefs.liveBrowserSpeech===true;
   const englishOnly=()=>spoken.value==='en'&&(!shared||!addMic.checked||prefs.home==='hi');
   const streaming=()=>bilingual()||englishOnly();
   const selected=()=>englishOnly()?'en':speaker;
@@ -44,7 +47,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
   pushToTalk.checked=prefs.livePushToTalk!==false;
   const gated=()=>!shared&&pushToTalk.checked;
   const canUseBrowserSpeech=()=>!!Native&&!shared&&(streaming()||spoken.value==='hi');
-  const fast=()=>canUseBrowserSpeech()&&$('fastMic').checked;
+  const fast=()=>canUseBrowserSpeech()&&fastMic.checked;
   const browserLanguage=()=>spoken.value==='hi'?'hi':selected();
   const quality=$('quality');
   quality.checked=englishLink||prefs.quality!==false;
@@ -74,7 +77,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     $('draft').hidden=false;
     $('draftLabel').textContent=L[code].name+' · Listening…';
     $('draftWords').textContent=text;
-    $('commitLine').hidden=!session?.context;
+    $('commitLine').hidden=!session?.native&&!session?.context;
     paintFloat();
   }
   $('commitLine').onclick=()=>{
@@ -94,6 +97,9 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     const candidate=getPair().find(x=>x!==prefs.home);
     return candidate|| (prefs.home==='en'?'hi':'en');
   }
+  function showPhoneMic(){
+    $('phoneMic').hidden=!Native||shared||!paired()||spoken.value!=='auto'||!!session;
+  }
   function refresh(){
     if(!L[prefs.home])prefs.home='hi';
     home.value=prefs.home;
@@ -105,6 +111,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     if(!partner||partner===prefs.home)partner=partnerDefault();
     if(bilingual())partner=other();
     else if(shared&&spoken.value!=='auto'&&spoken.value!==prefs.home)partner=spoken.value;
+    if(fast()&&bilingual()&&speaker==='auto')speaker=other();
     $('speakerLock').hidden=!streaming();
     $('speakerButtons').hidden=!bilingual();
     $('qualityLabel').hidden=!streaming()||fast()||selected()!=='en';
@@ -114,10 +121,10 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     $('headphoneHint').hidden=!aloud.checked;
     $('pushToTalkLabel').hidden=shared;
     $('fastLabel').hidden=!canUseBrowserSpeech();
+    showPhoneMic();
     $('fastNote').hidden=!fast();
     $('fastMic').disabled=!!session;
     $('detectBoth').hidden=fast();
-    if(fast()&&bilingual()&&speaker==='auto')speaker=other();
     for(const [id,code] of [['detectBoth','auto'],['lockEnglish','en'],['lockHindi','hi']])$(id).setAttribute('aria-pressed',speaker===code);
     $('lockHelp').textContent=speaker==='auto'?'Auto detects either speaker. Choose a language for faster captions.':'Listening in '+L[speaker].name+'. Tap Auto for both languages.';
     if(fast())$('lockHelp').textContent='Tap English or हिन्दी when the speaker changes.';
@@ -165,6 +172,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
   }
   function view(){
     const s=session;
+    showPhoneMic();
     $('fastMic').disabled=!!s;
     pushToTalk.disabled=!!s;
     micButtons(s);
@@ -351,7 +359,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     if(s.finishing)notice('Microphone off · Finishing captions…');
     else if(s.paused)notice('Paused · Resume to listen again');
     else if(s.pushToTalk&&!s.capture.held)notice('Microphone muted · Hold or tap to speak');
-    else if(s.native&&s.pushToTalk&&!s.capture.listening)notice('Opening browser microphone…');
+    else if(s.native&&!s.capture.listening)notice('Opening browser microphone…');
     else if(textJobs.size)notice('Translating · Still listening…');
     else if(s.native)notice('Listening in '+L[browserLanguage()].name+'…');
     else if(s.pair&&!shared&&selected()!=='auto')notice('Listening in '+L[selected()].name+'…');
@@ -413,7 +421,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
           s.example.resume().catch(()=>{});
         }catch{}
       }
-      if(!demo&&streaming()){
+      if(!demo&&streaming()&&!(fast()&&phoneLayout.matches)){
         s.context=new ContextReader(state=>{
           if(s!==session||enhanced())return;
           const el=$('contextStatus');
@@ -631,7 +639,20 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
       refresh();
     };
   }
-  $('fastMic').onchange=()=>{if(bilingual())speaker=fast()?(speaker==='auto'?other():speaker):englishLink?'en':'auto';refresh();notice()};
+  function chooseBrowserMic(){
+    prefs.liveBrowserSpeech=fastMic.checked;
+    if(bilingual())speaker=fast()?(speaker==='auto'?other():speaker):englishLink?'en':'auto';
+    save();refresh();notice();
+  }
+  fastMic.onchange=chooseBrowserMic;
+  $('choosePhoneMic').onclick=()=>{
+    if(session||!Native||shared||!paired())return;
+    prefs.spoken='en-hi';
+    spoken.value='en-hi';
+    fastMic.checked=true;
+    chooseBrowserMic();
+    start();
+  };
   pushToTalk.onchange=()=>{
     prefs.livePushToTalk=pushToTalk.checked;
     save();refresh();notice();
@@ -639,7 +660,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
   holdMic.onpointerdown=e=>{
     if(!e.isPrimary||e.button!==0)return;
     e.preventDefault();
-    holdMic.focus();
+    holdMic.focus({preventScroll:true});
     holdMic.setPointerCapture(e.pointerId);
     hold(true);
   };
@@ -651,14 +672,16 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
   };
   holdMic.onclick=e=>{if(e.detail===0)hold(!session?.capture?.held)};
   holdMic.onblur=()=>hold(false);
+  holdMic.oncontextmenu=e=>e.preventDefault();
   tapMic.onclick=()=>hold(session?.micMode!=='tap','tap');
   const muteWhenAway=()=>{if(session?.micMode)hold(false,session.micMode)};
-  window.addEventListener('blur',muteWhenAway);
+  // Native microphone permission prompts can blur the page while a tap turn starts.
+  window.addEventListener('blur',()=>{if(session?.micMode==='hold')hold(false)});
   $('room').onclick=()=>{shared=false;refresh();notice()};
-  $('shared').onclick=()=>{if(fast())speaker='auto';$('fastMic').checked=false;shared=true;refresh();notice()};
+  $('shared').onclick=()=>{if(fast())speaker='auto';shared=true;refresh();notice()};
   home.onchange=()=>{if(bilingual()&&!['en','hi'].includes(home.value))prefs.spoken='auto';setHome(home.value);partner=partnerDefault();refresh()};
   spoken.onchange=()=>{
-    $('fastMic').checked=false;speaker='auto';prefs.spoken=spoken.value;
+    speaker='auto';prefs.spoken=spoken.value;
     if(bilingual()&&!paired())setHome('hi');
     save();refresh();
   };

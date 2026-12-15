@@ -31,7 +31,8 @@ class Recognition{
   }
 }
 globalThis.SpeechSynthesisUtterance=class{constructor(text){this.text=text}};
-globalThis.window={addEventListener(){},SpeechRecognition:Recognition,SpeechSynthesisUtterance,speechSynthesis:{
+const windowEvents=new Map();
+globalThis.window={addEventListener(type,run){windowEvents.set(type,run)},matchMedia:()=>({matches:true}),SpeechRecognition:Recognition,SpeechSynthesisUtterance,speechSynthesis:{
   getVoices:()=>[{lang:'hi-IN'},{lang:'en-US'}],
   speak:u=>{spoken=u;u.onstart();u.onend()},cancel(){}
 }};
@@ -61,21 +62,25 @@ test('Live tap-to-speak starts once, stops on the next tap, and translates autom
   globalThis.Option=class{constructor(text,value){Object.assign(this,{text,value})}};
   globalThis.location={search:''};
   const {createLive}=await import('../dist/live.js');
-  const prefs={home:'en',spoken:'en-hi',allowOnline:false};
+  const prefs={home:'en',spoken:'auto',allowOnline:false};
   const live=createLive({prefs,save(){},getPair:()=>['hi','en'],setHome(){},stopAudio(){}});
   try{
     assert.equal(nodes.pushToTalk.checked,true);
-    nodes.fastMic.checked=true;
-    nodes.fastMic.onchange();
-    nodes.lockHindi.onclick();
+    assert.equal(nodes.phoneMic.hidden,false);
     const previousMic=mic;
-    nodes.startLive.onclick();
+    nodes.choosePhoneMic.onclick();
+    assert.equal(prefs.liveBrowserSpeech,true);
+    assert.equal(nodes.spoken.value,'en-hi');
+    assert.equal(nodes.phoneMic.hidden,true);
+    nodes.lockHindi.onclick();
     assert.equal(mic,previousMic);
     nodes.tapMic.onclick();
     assert.notEqual(mic,previousMic);
     assert.equal(mic.lang,'hi-IN');
     assert.equal(nodes.tapMic.textContent,'Tap to stop');
     assert.equal(nodes.holdMic.disabled,true);
+    windowEvents.get('blur')();
+    assert.equal(nodes.tapMic.textContent,'Tap to stop');
     const final=Object.assign([{transcript:'धन्यवाद!'}],{isFinal:true});
     mic.onresult({results:[final]});
     await settle();

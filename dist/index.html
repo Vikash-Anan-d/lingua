@@ -68,6 +68,10 @@
           </div>
           <p class="muted" id="lockHelp"></p>
         </div>
+        <div id="phoneMic" hidden>
+          <button class="pill speak" id="choosePhoneMic" aria-describedby="phoneMicNote">Use browser mic for English + Hindi</button>
+          <p id="phoneMicNote" class="muted">Starts without a model download. Your browser may process microphone audio online.</p>
+        </div>
         <label id="fastLabel" class="switchLine" hidden><input class="switch" type="checkbox" id="fastMic" aria-describedby="fastNote">Browser speech recognition</label>
         <p id="fastNote" class="muted" hidden>Your browser may send microphone audio to its speech service.</p>
         <label class="switchLine" id="pushToTalkLabel"><input type="checkbox" class="switch" id="pushToTalk">Manual microphone</label>
@@ -81,6 +85,7 @@
           <button class="pill primary" id="holdMic" aria-pressed="false">Hold to speak</button>
           <button class="pill speak" id="tapMic" aria-pressed="false">Tap to speak</button>
         </div>
+        <div id="liveState" role="status"><span id="level" aria-hidden="true"></span><span id="phase"></span></div>
       </div>
       <div class="captions">
         <div class="capHead">
@@ -96,7 +101,6 @@
           <p dir="auto" id="draftWords"></p>
         </div>
         <p id="contextStatus" class="meta" hidden></p>
-        <div id="liveState" role="status"><span id="level" aria-hidden="true"></span><span id="phase"></span></div>
         <div class="compose reply">
           <textarea rows="1" id="liveText" dir="auto" placeholder="Type a message…" maxlength="2000" aria-label="Text for live translation"></textarea>
           <button id="translateLive" class="primary pill" aria-label="Translate typed message"><i data-i="translate"></i><span>Translate</span></button>

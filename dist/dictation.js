@@ -8,7 +8,13 @@ export class Dictation {
   }
   start(){
     if(this.stopped||this.paused||this.rec||this.finishing||this.pushToTalk&&!this.held)return;
-    const rec=this.rec=new this.Recognition(),source=this.code;
+    let rec;
+    try{rec=new this.Recognition()}catch{
+      this.fail('Couldn’t open browser speech recognition. Turn it off to use on-device recognition.');
+      return;
+    }
+    this.rec=rec;
+    const source=this.code;
     this.releasing=false;
     rec.interimResults=true;rec.continuous=true;rec.maxAlternatives=1;
     rec.lang=source==='hi'?'hi-IN':this.englishLocale;
@@ -34,7 +40,12 @@ export class Dictation {
       if(this.context)this.context.submit(()=>source==='en'?words:'',final?null:rec,run);
       else run(null);
     };
-    rec.onstart=()=>{if(this.rec===rec){connected=true;this.listening=!this.releasing;this.ready(source)}};
+    rec.onstart=()=>{
+      if(this.rec!==rec)return;
+      connected=true;
+      if(this.releasing){this.stopRecognition();return}
+      this.listening=true;this.ready(source);
+    };
     rec.onspeechstart=()=>{at??=this.clock()};
     rec.onresult=event=>{
       if(this.rec!==rec)return;
@@ -65,7 +76,7 @@ export class Dictation {
       }
     };
     rec.onerror=event=>{
-      if(this.rec!==rec||event.error==='no-speech')return;
+      if(this.rec!==rec||event.error==='no-speech'||this.releasing&&event.error==='aborted')return;
       const why={
         'not-allowed':'Microphone access denied. Allow it in the browser to try again.',
         'audio-capture':'The microphone is unavailable. Check other recording apps.',
@@ -78,13 +89,14 @@ export class Dictation {
       if(this.rec!==rec)return;
       clearTimeout(this.settle);
       if(partial)update(partial,true);
+      const released=this.releasing;
       this.rec=null;this.listening=false;this.releasing=false;this.draft(this.index,'',source);
       if(this.finishing){
         const done=this.finishing;this.finishing=null;done();return;
       }
       if(this.pushToTalk&&!this.held)return;
-      if(!connected||++this.retries>5){this.fail('Browser recognition ended. Try again or turn it off.');return}
-      this.schedule();
+      if((connected||released)&&++this.retries<=5){this.schedule();return}
+      this.fail('Browser recognition ended. Try again or turn it off.');
     };
     try{rec.start()}catch{this.fail('Couldn’t start dictation. Try local recognition.')}
   }
@@ -102,7 +114,7 @@ export class Dictation {
       this.listening=false;
       if(this.releasing||!this.rec)return;
       this.releasing=true;
-      try{this.rec?.stop()}catch{this.interrupt()}
+      this.stopRecognition();
     }
   }
   finish(done){
@@ -112,7 +124,13 @@ export class Dictation {
     this.finishing=done;
     if(this.releasing)return;
     this.releasing=true;this.listening=false;
-    try{this.rec.stop()}catch{this.interrupt();this.finishing=null;done()}
+    this.stopRecognition();
+  }
+  stopRecognition(){
+    try{this.rec.stop()}catch{
+      // Some recognizers reject stop() while permission is pending.
+      // onstart will stop the session once the browser has opened the mic.
+    }
   }
   interrupt(){
     this.epoch++;this.commit=null;clearTimeout(this.settle);
