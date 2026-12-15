@@ -1,13 +1,15 @@
 import {SentenceStream,incomplete} from './sentences.js';
 // Browser dictation is opt-in. Audio may be processed by the browser provider.
 export class Dictation {
-  constructor({Recognition,code,englishLocale='en-IN',clock,draft,final,ready,fail,context}){
-    Object.assign(this,{Recognition,code,englishLocale,clock,draft,final,ready,fail,context});
+  constructor({Recognition,code,englishLocale='en-IN',clock,draft,final,ready,fail,context,pushToTalk=false}){
+    Object.assign(this,{Recognition,code,englishLocale,clock,draft,final,ready,fail,context,pushToTalk});
     this.epoch=0;this.retries=0;this.index=0;this.stopped=false;
+    this.held=false;this.listening=false;this.releasing=false;
   }
   start(){
-    if(this.stopped||this.paused||this.rec)return;
+    if(this.stopped||this.paused||this.rec||this.finishing||this.pushToTalk&&!this.held)return;
     const rec=this.rec=new this.Recognition(),source=this.code;
+    this.releasing=false;
     rec.interimResults=true;rec.continuous=true;rec.maxAlternatives=1;
     rec.lang=source==='hi'?'hi-IN':this.englishLocale;
     let finalIndex=0,at,connected=false,partial='';
@@ -32,7 +34,7 @@ export class Dictation {
       if(this.context)this.context.submit(()=>source==='en'?words:'',final?null:rec,run);
       else run(null);
     };
-    rec.onstart=()=>{if(this.rec===rec){connected=true;this.ready(source)}};
+    rec.onstart=()=>{if(this.rec===rec){connected=true;this.listening=!this.releasing;this.ready(source)}};
     rec.onspeechstart=()=>{at??=this.clock()};
     rec.onresult=event=>{
       if(this.rec!==rec)return;
@@ -67,27 +69,54 @@ export class Dictation {
       const why={
         'not-allowed':'Microphone access denied. Allow it in the browser to try again.',
         'audio-capture':'The microphone is unavailable. Check other recording apps.',
-        'network':'Browser dictation could not connect. Turn off Fast mic to use local recognition.',
-        'language-not-supported':'This browser lacks that voice language. Turn off Fast mic.'
+        'network':'Browser speech recognition could not connect. Turn it off to use on-device recognition.',
+        'language-not-supported':'This browser does not support the selected speech language.'
       };
-      this.fail(why[event.error]||'Browser dictation is unavailable. Turn off Fast mic for local recognition.');
+      this.fail(why[event.error]||'Browser speech recognition is unavailable. Turn it off to use on-device recognition.');
     };
     rec.onend=()=>{
       if(this.rec!==rec)return;
       clearTimeout(this.settle);
       if(partial)update(partial,true);
-      this.rec=null;this.draft(this.index,'',source);
-      if(!connected||++this.retries>5){this.fail('Dictation ended. Start again or turn off Fast mic.');return}
+      this.rec=null;this.listening=false;this.releasing=false;this.draft(this.index,'',source);
+      if(this.finishing){
+        const done=this.finishing;this.finishing=null;done();return;
+      }
+      if(this.pushToTalk&&!this.held)return;
+      if(!connected||++this.retries>5){this.fail('Browser recognition ended. Try again or turn it off.');return}
       this.schedule();
     };
     try{rec.start()}catch{this.fail('Couldn’t start dictation. Try local recognition.')}
   }
   schedule(){
     clearTimeout(this.timer);
-    if(!this.stopped&&!this.paused)this.timer=setTimeout(()=>this.start(),180);
+    if(!this.stopped&&!this.paused&&!this.finishing&&(!this.pushToTalk||this.held))this.timer=setTimeout(()=>this.start(),180);
+  }
+  hold(value){
+    if(!this.pushToTalk||this.stopped||this.paused||this.held===value)return;
+    this.held=value;
+    if(value){
+      this.retries=0;this.start();
+    }else{
+      clearTimeout(this.timer);
+      this.listening=false;
+      if(this.releasing||!this.rec)return;
+      this.releasing=true;
+      try{this.rec?.stop()}catch{this.interrupt()}
+    }
+  }
+  finish(done){
+    this.held=false;
+    clearTimeout(this.timer);
+    if(!this.rec){done();return}
+    this.finishing=done;
+    if(this.releasing)return;
+    this.releasing=true;this.listening=false;
+    try{this.rec.stop()}catch{this.interrupt();this.finishing=null;done()}
   }
   interrupt(){
     this.epoch++;this.commit=null;clearTimeout(this.settle);
+    this.releasing=false;this.listening=false;
     clearTimeout(this.timer);
     const rec=this.rec;
     this.rec=null;
@@ -98,6 +127,6 @@ export class Dictation {
     if(code===this.code)return;
     this.interrupt();this.code=code;this.retries=0;this.schedule();
   }
-  pause(flag){this.paused=flag;if(flag)this.interrupt();else this.schedule()}
-  stop(){this.stopped=true;this.interrupt()}
+  pause(flag){this.paused=flag;if(flag){this.held=false;this.interrupt()}else this.schedule()}
+  stop(){this.stopped=true;this.held=false;this.finishing=null;this.interrupt()}
 }
