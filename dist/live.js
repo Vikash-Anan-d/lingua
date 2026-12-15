@@ -42,6 +42,8 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
   const selected=()=>englishOnly()?'en':speaker;
   const pushToTalk=$('pushToTalk'),holdMic=$('holdMic');
   const reviewLive=$('reviewLive');
+  pushToTalk.checked=prefs.livePushToTalk!==false;
+  reviewLive.checked=prefs.liveReview!==false;
   const gated=()=>!shared&&pushToTalk.checked;
   const fast=()=>!!Native&&streaming()&&!shared&&!gated()&&$('fastMic').checked;
   const quality=$('quality');
@@ -135,8 +137,8 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
       $('sourceHint').textContent='Keep speaking while '+L[prefs.home].name+' captions appear.';
       $('notice').textContent='Get permission before interpreting others. Enhanced English runs on your device after a 50 MB download. '+(prefs.allowOnline?'Only committed text goes to MyMemory. ':'Online text translation is off. ')+'Keep this tab open and your device awake.';
     }
-    if(gated())$('sourceHint').textContent='Start listening, then hold the button while speaking. Release it to mute the mic.';
-    if(!session)$('startLive').innerHTML=icon(shared?'monitor':'wave')+(shared?'Share audio':'Start listening');
+    if(gated())$('sourceHint').textContent='Set up the microphone, then hold to speak. Release to mute the mic.';
+    if(!session)showStart();
     if(!rows.length)empty();
   }
   function empty(){
@@ -170,10 +172,14 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     for(const id of ['detectBoth','lockEnglish','lockHindi'])$(id).disabled=!!s?.demo;
     studio.classList.toggle('isRunning',!!s?.ready&&!s.paused);
     $('startLive').classList.toggle('stopLive',!!s);
-    $('startLive').innerHTML=s?icon('stop')+'Stop':icon(shared?'monitor':'wave')+(shared?'Share audio':'Start listening');
+    showStart();
     $('pauseLive').hidden=!s?.ready||s.demo;
     $('pauseLive').innerHTML=s?.paused?icon('play')+'Resume':icon('pause')+'Pause';
     if(!rows.length)empty();tools();paintFloat();
+  }
+  function showStart(){
+    $('startLive').innerHTML=session?icon('stop')+'Stop':icon(shared?'monitor':'wave')+
+      (shared?'Share audio':gated()?'Set up microphone':'Start listening');
   }
   function paintFloat(){
     if(!floating||floating.closed)return;
@@ -236,16 +242,30 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
       const change=button(label,null,()=>edit(r),r.uncertain?'edit uncertain':'edit');
       if(r.uncertain)change.title='Speech was unclear. Check the words and translate again.';
       meta.append(change);
-      if(r.awaitingReview)meta.append(button('Translate',null,()=>translateRow(r,false),'edit'));
+      if(r.awaitingReview){
+        if(!r.requiresCorrection)meta.append(button('Translate',null,()=>translateRow(r,false),'edit'));
+        meta.append(button('Discard',null,()=>discard(r),'edit'));
+      }
     }
     const original=node('p','',r.text);original.dir='auto';original.lang=r.from||'';
     row.replaceChildren(meta,original);
     if(r.answer&&r.from!==r.to){
       const translated=node('p','translation',r.answer);translated.dir='auto';translated.lang=r.to;row.append(translated);
     }
-    if(r.error||r.pending)row.append(node('p',r.error?'issue':'muted',r.error||'Translating…'));
+    if(r.error||r.pending)row.append(node('p',r.error&&(!r.awaitingReview||r.requiresCorrection)?'issue':'muted',r.error||'Translating…'));
     if(rows.at(-1)===r)stream.scrollTop=stream.scrollHeight;
     paintFloat();tools();
+  }
+  function discard(r){
+    const index=rows.indexOf(r);
+    if(index<0||!r.awaitingReview)return;
+    rows.splice(index,1);
+    if(session&&index<session.next)session.next--;
+    r.dom.remove();
+    if(!rows.length)empty();
+    tools();paintFloat();
+    const next=(rows[index]||rows.at(-1))?.dom.querySelector('button');
+    (next||(holdMic.hidden||holdMic.disabled?typed:holdMic)).focus();
   }
   function edit(r){
     openModal('Correct this caption');
@@ -309,15 +329,10 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     rows.push(r);stream.append(r.dom);
     $('liveTime').textContent=stamp(elapsed());
     refresh();
-    if(review&&r.from!==r.to){
-      r.error='Check the Hindi wording before translating.';
-      render(r);
-      if(session?.ready&&!session.paused)listening(session);
-      return;
-    }
-    if(reviewLive.checked&&source!=='typed'&&r.from&&r.from!==r.to){
+    if((review||reviewLive.checked)&&source!=='typed'&&r.from&&r.from!==r.to){
       r.awaitingReview=true;
-      r.error='Review the caption, then translate or edit it.';
+      r.requiresCorrection=review;
+      r.error=review?'Check the Hindi wording before translating.':'Review the caption before translating.';
       render(r);
       if(session?.ready&&!session.paused)listening(session);
       return;
@@ -627,7 +642,12 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     };
   }
   $('fastMic').onchange=()=>{speaker=fast()?(speaker==='auto'?other():speaker):englishLink?'en':'auto';refresh();notice()};
-  pushToTalk.onchange=()=>{if(gated())$('fastMic').checked=false;refresh();notice()};
+  pushToTalk.onchange=()=>{
+    prefs.livePushToTalk=pushToTalk.checked;
+    if(gated())$('fastMic').checked=false;
+    save();refresh();notice();
+  };
+  reviewLive.onchange=()=>{prefs.liveReview=reviewLive.checked;save()};
   holdMic.onpointerdown=e=>{
     if(!e.isPrimary||e.button!==0)return;
     e.preventDefault();
