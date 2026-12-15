@@ -41,6 +41,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
   const streaming=()=>bilingual()||englishOnly();
   const selected=()=>englishOnly()?'en':speaker;
   const pushToTalk=$('pushToTalk'),holdMic=$('holdMic');
+  const reviewLive=$('reviewLive');
   const gated=()=>!shared&&pushToTalk.checked;
   const fast=()=>!!Native&&streaming()&&!shared&&!gated()&&$('fastMic').checked;
   const quality=$('quality');
@@ -235,6 +236,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
       const change=button(label,null,()=>edit(r),r.uncertain?'edit uncertain':'edit');
       if(r.uncertain)change.title='Speech was unclear. Check the words and translate again.';
       meta.append(change);
+      if(r.awaitingReview)meta.append(button('Translate',null,()=>translateRow(r,false),'edit'));
     }
     const original=node('p','',r.text);original.dir='auto';original.lang=r.from||'';
     row.replaceChildren(meta,original);
@@ -263,6 +265,7 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     form.append(labels,field,submit);body.append(form);
   }
   async function translateRow(r,play){
+    r.awaitingReview=false;
     r.answer='';r.error='';r.pending=true;
     const active=session;
     const job=new AbortController();textJobs.add(job);
@@ -308,6 +311,13 @@ export function createLive({prefs,save,getPair,setHome,toast,copy,openModal,body
     refresh();
     if(review&&r.from!==r.to){
       r.error='Check the Hindi wording before translating.';
+      render(r);
+      if(session?.ready&&!session.paused)listening(session);
+      return;
+    }
+    if(reviewLive.checked&&source!=='typed'&&r.from&&r.from!==r.to){
+      r.awaitingReview=true;
+      r.error='Review the caption, then translate or edit it.';
       render(r);
       if(session?.ready&&!session.paused)listening(session);
       return;

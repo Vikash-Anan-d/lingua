@@ -8,6 +8,7 @@ class Widget{
   setAttribute(k,v){this[k]=v}
   addEventListener(){}
   append(...items){this.children.push(...items)}
+  add(item){this.append(item)}
   replaceChildren(...items){this.children=items}
   querySelector(){return new Widget()}
   focus(){}
@@ -55,4 +56,32 @@ test('simulated speech, editable text, translation, playback, denied access and 
   nodes.mic0.onclick();mic.words('Good night!');await settle();
   assert.equal(nodes.chatlog.children[1].children[1].textContent,'शुभ रात्रि!');
   assert.equal(nodes.message.lang,'hi');
+});
+test('Live review holds a Hindi caption until the user approves translation',async()=>{
+  globalThis.Option=class{constructor(text,value){Object.assign(this,{text,value})}};
+  globalThis.location={search:''};
+  const {createLive}=await import('../dist/live.js');
+  const prefs={home:'en',spoken:'en-hi',allowOnline:false};
+  const live=createLive({prefs,save(){},getPair:()=>['hi','en'],setHome(){},stopAudio(){}});
+  try{
+    nodes.reviewLive.checked=true;
+    nodes.fastMic.checked=true;
+    nodes.fastMic.onchange();
+    nodes.lockHindi.onclick();
+    nodes.startLive.onclick();
+    assert.equal(mic.lang,'hi-IN');
+    mic.words('धन्यवाद!');
+    await settle();
+    const row=nodes.stream.children[0];
+    assert.equal(row.children[1].textContent,'धन्यवाद!');
+    assert.match(row.children[2].textContent,/Review the caption/);
+    const translate=row.children[0].children.find(child=>child.textContent==='Translate');
+    assert.ok(translate);
+    await translate.onclick();
+    assert.equal(row.children[2].textContent,'Thank you!');
+  }finally{
+    live.stop();
+    delete globalThis.Option;
+    delete globalThis.location;
+  }
 });
