@@ -2,6 +2,8 @@
 
 Lingua translates text, turns of speech, and continuous audio in your browser. Choose Live for automatic language detection and hands-free turns. Text & voice and Conversation also support one phrase at a time.
 
+[Open the live demo](https://lingua-talk-13vka.vikash-anand-3649.chatgpt.site)
+
 ## English and Hindi live captions
 
 For English speech with Hindi captions, open `?pair=en-hi&speaker=en#live`. Use **Enhanced English** for on-device English recognition with punctuation. Turn it off to select a regional English model under **English accent** if your phone struggles to keep up. Select **Start listening**, allow the microphone and wait for **Listening**. The app loads one local speech model when you choose a single speaker language. Enhanced English downloads about 50 MB on first use. The regional option downloads about 77 MB including a separate sentence model. Hindi alone downloads about 45 MB. For two-way translation use **Auto** in English + Hindi or open `?pair=en-hi#live`. Auto compares the two recognizers and loads about 118 MB on first use. Switch languages between speakers.
